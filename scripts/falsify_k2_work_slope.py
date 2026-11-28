@@ -129,12 +129,13 @@ def _scout(case, horizon, samples, *, regime=False, require_aligned=False):
     z, zv, _ = paired_sample(pair, grid)
     rank = np.r_[case.u0[0] - case.u0[1], first.z[0] - first.z[1], z[0] - z[1]]
     rank_v = np.r_[case.u0[0] - case.u0[1], shot.flow.z[0] - shot.flow.z[1], zv[0] - zv[1]]
-    valid = np.flatnonzero(_usable(values))
+    negative = np.flatnonzero(_negative(values))
+    valid = negative if len(negative) else np.flatnonzero(_usable(values))
     lowest_q = min(valid, key=lambda index: values["relative_Q"][index]) if len(valid) else None
     pocket = None if lowest_q is None else {"tau": float(grid[lowest_q]),
                                            **{k: float(v[lowest_q]) for k, v in values.items()}}
     return {"case": case._asdict(), "alpha2": shot.alpha.tolist(), "events": events,
-            "Q_minimum": pocket, "negative_Q_samples": int(np.count_nonzero(_negative(values))), **facts,
+            "Q_minimum": pocket, "negative_Q_samples": int(len(negative)), **facts,
             "rho_ratio": case.rho2 / case.rho1, "scan2_logit_mismatch": float(np.max(np.abs(shot.residual))),
             "rank_reversal_u": bool(np.min(rank) < 0 < np.max(rank)),
             "rank_reversal_v": bool(np.min(rank_v) < 0 < np.max(rank_v)), "initial_speed": speed}
@@ -312,7 +313,8 @@ def _search_pocket(anchor, tau, *, seed, horizon, generations, population, requi
             return 2.
         stats["accepted"] += 1
         stats["negative_resolved"] += row["negative_resolved"]
-        if best is None or row["relative_Q"] < best["relative_Q"]:
+        if (best is None or row["negative_resolved"] > best["negative_resolved"] or
+                (row["negative_resolved"] == best["negative_resolved"] and row["relative_Q"] < best["relative_Q"])):
             best = row
         return row["relative_Q"]
 
