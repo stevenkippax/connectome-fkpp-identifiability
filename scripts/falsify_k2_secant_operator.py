@@ -6,12 +6,16 @@ from dataclasses import replace
 
 import numpy as np
 from scipy.integrate import solve_ivp
+from scipy.optimize import brentq
 
 from falsify_k2_cases import AttackCase
 from falsify_k2_finite_kernel import response, velocity_window
 from falsify_k2_kernel_corners import double_flip
-from falsify_k2_flow import NumericalError, SolverSettings, f, initial_velocity, logit, shoot_alpha, solve_flow
+from falsify_k2_flow import NumericalError, SolverSettings, f, initial_velocity, logit, shoot_alpha, sigmoid, solve_flow
 from falsify_k2_two_rho import emit
+
+REPLAY_SETTINGS = (SolverSettings(1e-12,1e-14,"DOP853"),SolverSettings(1e-13,1e-15,"Radau"))
+NUMERICAL_ERRORS = (NumericalError, ArithmeticError, ValueError, np.linalg.LinAlgError)
 
 
 def tie_case(rng, index):
@@ -69,7 +73,44 @@ def collapse_cases(rng, count):
         yield AttackCase(f"collapse-{index}",r*width,r*width+.001,tuple(a*width),tuple(x),1.), None
 
 
-def diagnostic(case, control, tie=None, duration=1.):
+def _speed_gap(velocity):
+    return np.abs(velocity[0])-np.abs(velocity[1])
+
+
+def _gap_floor(velocity):
+    return 64*np.finfo(float).eps*np.maximum(1., np.max(np.abs(velocity),axis=0))
+
+
+def _orbit_history(path, start, duration, rho, alpha):
+    def crossing(section):
+        left, right = float(section(start)), float(section(path.z))
+        root = None
+        # At either diagonal, the transverse velocity has the fixed sign of the
+        # corresponding growth difference or sum. Opposite endpoint signs locate a unique crossing.
+        if left * right < 0:
+            root = brentq(lambda t: float(section(path.at(t))), 0., duration, xtol=1e-13)
+        return {"initial_logit_value": left, "terminal_logit_value": right, "crossing_time": root,
+                "bracket": [0.,duration] if root is not None else None}
+
+    grid = np.unique(np.r_[np.linspace(0.,duration,401), duration*np.geomspace(1e-8,1.,181)])
+    velocities = alpha[:,None]-rho*path.f_at(grid)
+    gaps = _speed_gap(velocities)
+    usable = np.flatnonzero(np.abs(gaps)>_gap_floor(velocities))
+    switches = []
+    for left,right in zip(usable,usable[1:]):
+        if gaps[left]*gaps[right] < 0:
+            edge = (float(grid[left]),float(grid[right]))
+            root = brentq(lambda t: float(_speed_gap(alpha-rho*path.f_at(t))), *edge, xtol=1e-13)
+            switches.append({"bracket": edge, "endpoint_gaps": [float(gaps[left]),float(gaps[right])],
+                             "crossing_time": root})
+
+    return {"initial_state": sigmoid(start), "terminal_state": sigmoid(path.z),
+            "growth_difference": float(alpha[0]-alpha[1]), "growth_sum": float(sum(alpha)),
+            "rank": crossing(lambda z: z[0]-z[1]), "anti_diagonal": crossing(lambda z: z[0]+z[1]),
+            "sampled_speed_switches": switches}
+
+
+def diagnostic(case, control, tie=None, duration=1., *, history=False):
     r, a = case.rho1, np.asarray(case.alpha1)
     start = logit(case.u0)
     if (np.linalg.norm(initial_velocity(r,a,start)) < 1e-8 or
@@ -88,13 +129,40 @@ def diagnostic(case, control, tie=None, duration=1.):
     if np.linalg.cond(average) > 1e9:
         raise NumericalError("ill-conditioned average velocity propagator")
     operator = np.linalg.solve(average.T,end.T).T
+    speeds = np.stack((initial,terminal),axis=1)
+    speed_gaps = _speed_gap(speeds)
+    strict_switch = (speed_gaps[0]*speed_gaps[1] < 0 and np.all(np.abs(speed_gaps)>_gap_floor(speeds)))
     return dict(case=case._asdict(), method=control.method, width=duration, tie_time=tie,
                 dominant_switched=bool(np.argmax(abs(initial)) != np.argmax(abs(terminal))),
+                endpoint_speed_gaps=speed_gaps, strict_dominant_switch=bool(strict_switch),
                 opposed=bool(np.prod(initial)<0), initial_velocity=initial, terminal_velocity=terminal,
                 chord=chord, secant_margin=np.max(abs(chord))-np.max(abs(terminal)),
                 relative_margin=np.max(abs(chord))/np.max(abs(terminal))-1,
                 inverse_operator=operator, operator_excess=np.linalg.norm(operator,ord=np.inf)-1,
-                identity_defect=np.max(abs(operator@chord-terminal)))
+                identity_defect=np.max(abs(operator@chord-terminal)),
+                **({"orbit_history": _orbit_history(path,start,duration,r,a)} if history else {}))
+
+
+def _replay_switch_winners(best):
+    replays = {}
+    for _, winner in best.values():
+        case = AttackCase(**winner["case"])
+        if case.name in replays:
+            continue
+        checks = []
+        for control in REPLAY_SETTINGS:
+            try:
+                checks.append(diagnostic(case,control,winner["tie_time"],winner["width"],history=True))
+            except NUMERICAL_ERRORS as error:
+                checks.append({"method": control.method, "error": str(error)})
+        replays[case.name] = {
+            "switch_confirmed": all(check.get("strict_dominant_switch")
+                                    and np.array_equal(np.sign(check["endpoint_speed_gaps"]),
+                                                       np.sign(winner["endpoint_speed_gaps"]))
+                                    for check in checks),
+            "checks": checks,
+        }
+    return replays
 
 
 def reverse_fit(case, r, control):
@@ -144,16 +212,17 @@ def main():
         case = AttackCase(**json.loads(args.case))
         if args.fit_rho is not None and (not .001 <= args.fit_rho < case.rho1 or args.duration != 1):
             p.error("choose a lower positive rate and use the unit first scan interval")
-        for control in (SolverSettings(1e-12,1e-14,"DOP853"),SolverSettings(1e-13,1e-15,"Radau")):
+        for control in REPLAY_SETTINGS:
             if args.fit_rho is None:
-                emit(diagnostic(case, control,duration=args.duration))
+                emit(diagnostic(case, control,duration=args.duration,history=True))
             else:
                 emit(reverse_fit(case,args.fit_rho,control))
         return
     rng = np.random.default_rng(args.seed)
     counts = dict(attempts=args.count, accepted=0, switched=0, opposed=0, operator_over_one=0,
-                  negative_chord=0, poor_identity=0)
+                  negative_chord=0, poor_identity=0, resolved_switched=0)
     best = {}
+    switched_best = {}
     if args.design == "tie":
         designs = (tie_case(rng,index) for index in range(args.count))
     elif args.design == "free":
@@ -174,20 +243,25 @@ def main():
         case, tie = result
         try:
             row = diagnostic(case, SolverSettings(), tie)
-        except (NumericalError, ArithmeticError, ValueError, np.linalg.LinAlgError):
+        except NUMERICAL_ERRORS:
             continue
         if row["identity_defect"] > 1e-8 * max(1., np.max(abs(row["terminal_velocity"]))):
             counts["poor_identity"] += 1
             continue
         counts["accepted"] += 1
         counts["switched"] += row["dominant_switched"]
+        counts["resolved_switched"] += row["strict_dominant_switch"]
         counts["opposed"] += row["opposed"]
         counts["operator_over_one"] += row["operator_excess"] > 1e-8
         counts["negative_chord"] += row["relative_margin"] < -1e-8
         for label, score in (("operator",row["operator_excess"]),("chord",-row["relative_margin"])):
             if label not in best or score > best[label][0]:
                 best[label] = (score,row)
-    emit(dict(counts=counts, design=args.design, seed=args.seed, best={k: pair[1] for k,pair in best.items()}))
+            if row["strict_dominant_switch"] and (label not in switched_best or score > switched_best[label][0]):
+                switched_best[label] = (score,row)
+    emit(dict(counts=counts, design=args.design, seed=args.seed, best={k: pair[1] for k,pair in best.items()},
+              switched_best={k: pair[1] for k,pair in switched_best.items()},
+              switched_replays=_replay_switch_winners(switched_best)))
 
 
 if __name__ == "__main__":
