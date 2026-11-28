@@ -95,6 +95,8 @@ def evaluate(case, settings, *, thorough=False, paths=True):
     pre = solve_flow(r, a, z0, 1., settings, sensitivities=True, dense_output=paths)
     z1 = pre.z
     h = branch_derivative(pre)
+    f_change = pre.f-f(z0)
+    row["match_jump_projection"] = -(s-r)*math.hypot(*f_change)**2
     g1 = h-pre.f
     ydot = sigmoid_prime(z1)*g1
     cond = solve_constrained(r, a, z1, h, tau, settings, dense_output=paths)

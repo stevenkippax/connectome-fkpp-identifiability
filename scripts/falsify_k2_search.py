@@ -31,7 +31,11 @@ def diffusive_ratio(u):
 
 
 def evolve(fun, start, interval):
-    integrator = ode(fun).set_integrator(
+    def callback(t, state):
+        # f2py treats a tuple as multiple output arguments.
+        return np.asarray(fun(t, state), dtype=float)
+
+    integrator = ode(callback).set_integrator(
         "dop853", rtol=1e-12, atol=1e-14, nsteps=8000
     )
     integrator.set_initial_value(start, 0.)

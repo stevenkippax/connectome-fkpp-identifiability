@@ -72,6 +72,12 @@ def _to_phase(z):
     return np.array((z[0], z[1] - z[0]))
 
 
+def _row_sum(log_p, quotient):
+    if log_p < -700 and quotient != 0:
+        return exp(log_p + 2 * log(abs(quotient)))
+    return exp(log_p) * quotient * quotient
+
+
 def _phase_terms(x, jacobian=False, *, ordinary_jacobian=False):
     """Evaluate f and optionally its Jacobian at (z0, z1 - z0)."""
     z0, gap = x
@@ -91,8 +97,8 @@ def _phase_terms(x, jacobian=False, *, ordinary_jacobian=False):
 
     # The diagonal plus off-diagonal of row i is p_i * f_i**2. Using
     # that identity preserves the derivative along (1, 1) in the tails.
-    sum0 = exp(log_u0 + log_q0) * f0 * f0
-    sum1 = exp(log_u1 + log_q1) * f1 * f1
+    sum0 = _row_sum(log_u0 + log_q0, f0)
+    sum1 = _row_sum(log_u1 + log_q1, f1)
     if z0 >= 0 and z1 >= 0:
         log_ratio = -gap + 2 * (log_u1 - log_u0)
     elif z0 <= 0 and z1 <= 0:
@@ -319,9 +325,11 @@ def shoot_alpha(
     alpha_guess = _vector(alpha_guess, "alpha_guess")
     if not np.isfinite(alpha_bound) or alpha_bound <= 0:
         raise ValueError("alpha_bound must be positive and finite")
-    rounding_floor = 2 * np.finfo(float).eps * max(1.0, np.linalg.norm(target_z, ord=np.inf))
+    rounding_floor = 8 * np.finfo(float).eps * max(1.0, np.linalg.norm(target_z, ord=np.inf))
     if match_tol is None:
         match_tol = max(rounding_floor, 4 * settings.atol, 2 * settings.rtol)
+    if not np.isfinite(match_tol) or match_tol <= 0:
+        raise ValueError("match_tol must be positive and finite")
     polish_tol = min(match_tol, max(rounding_floor, settings.atol / 4))
 
     last_alpha = None
@@ -343,24 +351,27 @@ def shoot_alpha(
         return evaluate(alpha).sensitivity[:, 1:]
 
     guess = np.clip(alpha_guess, -alpha_bound, alpha_bound)
-    mismatch = residual(guess)
+    guess_flow = evaluate(guess)
+    mismatch = guess_flow.z - target_z
     mismatch_norm = np.linalg.norm(mismatch, ord=np.inf)
     for _ in range(5):
         if mismatch_norm <= polish_tol:
             break
         try:
-            trial = guess - np.linalg.solve(jacobian(guess), mismatch)
+            trial = guess - np.linalg.solve(guess_flow.sensitivity[:, 1:], mismatch)
         except np.linalg.LinAlgError:
             break
-        if np.any(np.abs(trial) > alpha_bound):
+        if not np.all(np.isfinite(trial)) or np.any(np.abs(trial) > alpha_bound):
             break
-        trial_mismatch = residual(trial)
+        trial_flow = evaluate(trial)
+        trial_mismatch = trial_flow.z - target_z
         trial_norm = np.linalg.norm(trial_mismatch, ord=np.inf)
         if trial_norm >= mismatch_norm:
             break
-        guess, mismatch, mismatch_norm = trial, trial_mismatch, trial_norm
+        guess, guess_flow = trial, trial_flow
+        mismatch, mismatch_norm = trial_mismatch, trial_norm
     if mismatch_norm <= match_tol:
-        return ShootingResult(guess, evaluate(guess), mismatch, evaluations)
+        return ShootingResult(guess, guess_flow, mismatch, evaluations)
 
     result = least_squares(
         residual,
