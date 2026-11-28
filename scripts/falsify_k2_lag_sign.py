@@ -11,8 +11,9 @@ from falsify_k2_async_intersections import _solver_agreement, _trajectory_callba
 from falsify_k2_cases import AttackCase
 from falsify_k2_clock_lag import _inverse_chart
 from falsify_k2_flow import NumericalError, SolverSettings, f, initial_velocity, logit, sigmoid, sigmoid_difference, solve_flow
-from falsify_k2_ratio_clock import REFERENCE, _fixed_scan2, _velocity
+from falsify_k2_ratio_clock import REFERENCE, _fixed_scan2
 from falsify_k2_two_interval import shoot
+from falsify_k2_two_rho import emit
 
 
 SETTINGS = (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15, "Radau"))
@@ -170,7 +171,7 @@ def _first_return(callbacks, info, horizon, samples):
         prior = (float(position), val)
     return {"status": "first return" if exact_end and exact_end["verified"] else "no verified first return",
             "resolved_phase_samples": dict(signs), "first_resolved_phase": first,
-            "opposite_endpoint_before_return": False if first is None or exact_end is None else first[1]*departure < 0.,
+            "opposite_endpoint_before_return": bool(first is not None and first[1] * departure < 0.),
             "first_return": exact_end}
 
 
@@ -218,9 +219,6 @@ def main():
     args = parser.parse_args()
     if not (0 <= args.count <= 2048 and 24 <= args.samples <= 500 and 1 <= args.verify <= 20):
         parser.error("invalid search or replay budget")
-
-    def emit(row):
-        print(json.dumps(row, allow_nan=False), flush=True)
 
     def collect(case, control):
         counts["attempted"] += 1
