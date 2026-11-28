@@ -329,3 +329,28 @@ python scripts/falsify_k2_level_continuation.py --steps 16 --horizon 24 --sample
 python scripts/falsify_k2_scan_curve.py --count 145 --rho-count 42 --rho-max 18 --taus .05 .2 .6 1 2 4 8 16
 python scripts/falsify_k2_scan_curve.py --projection-witness
 ```
+
+### 2026-11-28 — Antigravity handoff on the coordinatewise and collinearity tests
+
+**C6a and C6b PASS the present search.** Let $d=\operatorname{diag}(p)(\alpha'-f)$ and $D=F_2-F_1$. C6a asks whether $\max_i y_i d_i>0$. C6b asks whether at least one product $(v_i-u_i)D_i(x)$ is positive, testing $x=u$, $x=v$ and the disjunction of both endpoint tests. Each of the three finite versions survived. A proof of the finite disjunction would exclude a third match directly. C6a alone would establish local regularity of the prediction curve.
+
+The 133 base trajectories in the time-grid search included 97 accepted finite matches. The independent global searches scored 2,536 of 3,528 evaluations. Four additional time-trace sweeps scored 1,750 of 1,800 cases in fast/slow growth, mixed growth with rank reversal, and comparable-rate regimes. Of those 1,750, 1,436 reversed node rank and 573 reversed the ordering of the two logit velocities. The physical time-trace search stops at a $10^{-8}$ wall layer. The logit sweep retains boundary cases.
+
+The closest resolved **angular** approach in the switch sweeps used $(\rho_1,\rho_2)=(0.004913307809560119,0.005913307809560119)$, $\alpha_1=(17.49924015171119,0.1149698623276687)$, $u(0)=(0.000010129990980873921,0.09102461716273302)$ and $\tau=11.974249002871142$. The unique fitted $\alpha_2$ is approximately $(17.43869593610399,0.11101306373098)$. The two unreset infinitesimal products were $(+0.02247966575824,-0.82771861085523)$, so the negative sum from C1′ coexists with a strictly positive maximum. Each angular score divides a component product by the two corresponding vector norms.
+
+| Solver | C6a angular maximum | Raw C6a maximum | Raw C6b at $u$ | Raw C6b at $v$ |
+| --- | ---: | ---: | ---: | ---: |
+| DOP853, `1e-12/1e-14` | 0.01149384412113 | 0.0224796657582400 | $2.234993934699\,10^{-8}$ | $2.233520316893\,10^{-8}$ |
+| Radau, `1e-13/1e-15` | 0.01149384412115 | 0.0224796657582404 | $2.234993934695\,10^{-8}$ | $2.233520316888\,10^{-8}$ |
+
+One apparent C6a failure on the stiff complementary trajectory was a numerical artifact. At $\rho=40$, $\alpha=(39,-39)$, $u(0)=(0.12,0.88)$ and $\tau=2.077230769230769$, the floating-point sweep gave $-8.79\,10^{-27}$. The scalar Riccati solution differentiated at 95 and 150 decimal digits gave $y_0=-3.135779420704\,10^{-39}$, $d_0=-2.790843684426\,10^{-37}$ and **both** products $+8.751470192026\,10^{-76}$. All 213 times on that trajectory tested positive at both working precisions. The finite $\rho_2=90$ shot for this corner exceeded the campaign’s rate bound and contributes no finite verdict.
+
+**C7a is FALSIFIED in the strict same-sign rescaled-rate regime.** Put $\delta=(\rho_1/\rho_2)\alpha_2-\alpha_1$ and $W_{\rm col}=\delta_1\dot z^{(1)}_0-\delta_0\dot z^{(1)}_1$. The `parallel-jump` witness has $(\rho_1,\rho_2,\alpha_1,u(0))=(0.2,0.5,(0.75,-0.28),(0.7,0.2))$, $\alpha_2\approx(1.50733238424543,-1.12881461736947)$ and $\delta\approx(-0.147067046301829,-0.171525846947786)$. The base logit velocity at scan 2 is $(0.219899208372,0.249924669351)$. From the original initial conditions, $W_{\rm col}$ at elapsed times 2 and 4 is $-0.000518309340683$ and $+0.000668491485092$ with DOP853, and $-0.000518309340689$ and $+0.000668491485086$ with Radau. The respective roots are $\tau=2.66728764744213$ and $2.66728764741702$. The terminal logit gap there is approximately $(-0.197384,-0.235283)$. A collinearity crossing on the base orbit therefore occurs even while both terminal states are distinctly separated. C7b’s geometric and travel-time questions require separate tests.
+
+```sh
+python scripts/falsify_k2_max_pairing.py sweep --finalists /tmp/k2-de.jsonl
+python scripts/falsify_k2_max_pairing.py optimize --seed 450228 --generations 20 --population 6
+for seed in 20261129 20261130 20261131 20261132; do python scripts/falsify_k2_max_pairing.py switches --seed "$seed" --random-count 450; done
+python scripts/falsify_k2_max_pairing.py stiff
+python scripts/falsify_k2_collinearity.py
+```

@@ -78,6 +78,28 @@ def evaluate_complementary(rho1, rho2, x="0.3", tau="1", *, dps=100, digits=45):
         }
 
 
+def complementary_max_pairings(times, dps):
+    """C6a on the stiff 40/39 scalar flow, differentiating the closed Riccati solution."""
+    with mp.workdps(dps):
+        rho, rate, d0 = map(mp.mpf, ("40", "39", "-0.38"))
+        def partials(t):
+            dr=mp.diff(lambda r: _centered_state(d0,r,rate,t),rho)
+            da=mp.diff(lambda a: _centered_state(d0,rho,a,t),rate)
+            return dr, da
+        dr, da = partials(1)
+        h = -dr/da
+        rows = []
+        for tau in times:
+            t=1+mp.mpf(str(tau))
+            d=_centered_state(d0,rho,rate,t)
+            dr,da=partials(t)
+            y=dr+h*da
+            forcing=h*(mp.mpf(".25")-d*d)-2*d
+            rows.append(dict(tau=float(tau),y=mp.nstr(y,28),forcing=mp.nstr(forcing,28),
+                             max_product=mp.nstr(y*forcing,28)))
+        return dict(dps=dps,alpha_prime_offset=mp.nstr(h-rate/rho,28),samples=len(rows),
+                    strictly_positive=sum(mp.mpf(row["max_product"])>0 for row in rows),rows=rows)
+
 def representative_checks():
     """Repeat each check at two independent working precisions."""
     cases = (("resolved", "12", "12.001", (90, 140)), ("stiff", "999.999", "1000", (1800, 2000)))

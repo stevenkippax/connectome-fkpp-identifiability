@@ -23,6 +23,7 @@ from falsify_k2_flow import (
     solve_pair_tail,
 )
 from falsify_k2_search import BOUNDS, ScoutFailure, as_case, score, solve_to_match
+from falsify_k2_symmetric import complementary_max_pairings
 from falsify_k2_two_interval import LEVEL_RETURN
 from falsify_k2_two_rho import emit, extra_cases, finalists
 
@@ -318,7 +319,7 @@ def switches(seed, count):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("sweep", "replay", "optimize", "switches"))
+    parser.add_argument("mode", choices=("sweep", "replay", "optimize", "switches", "stiff"))
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--case", action="append", help="AttackCase in JSON")
     parser.add_argument("--finalists")
@@ -331,6 +332,13 @@ def main():
     parser.add_argument("--generations", type=int, default=10)
     parser.add_argument("--population", type=int, default=5)
     args = parser.parse_args()
+    if args.mode == "stiff":
+        times = np.unique(
+            np.r_[np.geomspace(0.001, 30.0, 160), np.linspace(0.001, 3.0, 160 // 3), 0.005]
+        )
+        for dps in (95, 150):
+            emit(complementary_max_pairings(times, dps))
+        return
     if args.mode == "switches":
         switches(args.seed, args.random_count)
         return
