@@ -563,6 +563,90 @@ def optimize_physical_source(count, seed):
         emit(physical_source_replay(winner[2],["optimized tied maximum negative/positive"]))
 
 
+def constant_growth_anchor(L, settings, tied_control=False):
+    """Replay the native near tie on its original clock, then rescale selected horizons."""
+    r = .8
+    z0 = np.array([L,L+3.06])
+    x0 = np.minimum(sigmoid(z0),1.-1e-5)
+    a = np.array([-15.,2.])
+    if tied_control:
+        force = r*f(logit(x0))
+        a[1] = force[1]-(force[0]-a[0])
+    case = AttackCase("anchor-tied-control" if tied_control else "native-constant-growth-anchor",
+                      r,r+.001,tuple(a),tuple(x0),1.)
+    w = r*f(logit(x0))-a
+    M = max(w)
+    p0 = x0*(1.-x0)
+    flow = solve_flow(r,a,logit(x0),1.,settings,sensitivities=True,dense_output=True)
+
+    def physical_rhs(_, state):
+        x = state[:2]
+        P,K = state[2:].reshape(2,2,2)
+        p = x*(1.-x)
+        J = np.array([[a[0]*(1.-2*x[0])-r,r],[r,a[1]*(1.-2*x[1])-r]])
+        return np.r_[a*p+r*(x[::-1]-x),(J@P).ravel(),(J@K+np.diag(p)).ravel()]
+
+    phys = solve_ivp(physical_rhs,(0.,1.),np.r_[x0,np.eye(2).ravel(),np.zeros(4)],method=settings.method,
+                     rtol=settings.rtol,atol=settings.atol,dense_output=True)
+    if not phys.success:
+        raise NumericalError(phys.message)
+
+    def value(T):
+        state = phys.sol(T)
+        x = state[:2]
+        p = x*(1.-x)
+        P,K = state[2:].reshape(2,2,2)
+        B = T*np.linalg.solve(K,P*p0[None,:])
+        response = np.column_stack((B.sum(axis=1),B@(w/M)))
+        derivative = response/T-np.linalg.solve(K,p[:,None]*response)
+        sensitivity = flow.sensitivity_at(T)
+        shooting_H = -r*np.linalg.solve(sensitivity[:,1:],sensitivity[:,0])-a
+        return {"T":T,"state":x,"p0_over_p1":p[0]/p[1],"B_row_1":response[1,0],
+                "H1_over_M":shooting_H[1]/M,"H1_over_M_from_B":response[1,1],
+                "derivatives_node1":derivative[1],"independent_H_error":float(np.max(abs(shooting_H/M-response[:,1])))}
+
+    grid = np.linspace(.65,1.,141)
+    scanned = [value(T) for T in grid]
+    extrema = {}
+    for i,key in enumerate(("B_row_1","H1_over_M")):
+        derivatives = [row["derivatives_node1"][i] for row in scanned]
+        brackets = _sign_brackets(grid,derivatives,1e-11)
+        roots = [brentq(lambda T:value(T)["derivatives_node1"][i],lo,hi,xtol=5e-14) for lo,hi in brackets]
+        points = [scanned[0],*(value(T) for T in roots),scanned[-1]]
+        extrema[key] = {"minimum":min(points,key=lambda row:row[key]),"maximum":max(points,key=lambda row:row[key]),
+                        "critical_brackets":brackets,"sampled_derivative_range":[min(derivatives),max(derivatives)]}
+
+    history = np.linspace(0.,1.,161)
+    sum_logits = lambda T:float(np.sum(flow.at(T)))
+    crosses = []
+    for lo,hi in _sign_brackets(history,np.sum(flow.at(history),axis=0),1e-10):
+        T = float(brentq(sum_logits,lo,hi,xtol=5e-14))
+        physical_root = brentq(lambda t:np.sum(phys.sol(t)[:2])-1.,lo,hi,xtol=5e-14)
+        crosses.append({"T":T,"bracket":[lo,hi],"logit_sum_at_bracket":[sum_logits(lo),sum_logits(hi)],
+                        "independent_physical_root_error":physical_root-T,**value(T)})
+    quadrature = []
+    for T in sorted({.65,1.,*(row["T"] for row in crosses)}):
+        scaled = case._replace(rho1=T*r,rho2=T*r+.001,alpha1=tuple(T*a))
+        snapshot = measure(scaled,settings,force_adjoint=True)
+        part = snapshot["factors"][1]
+        direct = value(T)
+        quadrature.append({"T":T,"adjoint_zero_physical_time":T*part["time"],
+                           "zero_bracket":[T*t for t in part["time_bracket"]],"Lambda1":part["Lambda"],
+                           "velocity_factor1":part["velocity_factor"],"product":part["product"],
+                           "B_row_1":snapshot["B_row_sums"][1],"H1_over_M":snapshot["H_over_M"][1],
+                           "max_independent_defect":max(abs(snapshot["B_row_sums"][1]-direct["B_row_1"]),
+                                                        abs(snapshot["H_over_M"][1]-direct["H1_over_M"]))})
+    z_history = flow.at(history)
+    return {"case":case._asdict(),"method":settings.method,"rtol":settings.rtol,"atol":settings.atol,
+            "L":L,"initial_logit_velocities":-w,"M":M,"tie_gap":float(np.ptp(w)),"tied_control":tied_control,
+            "curves":[value(T) for T in np.linspace(.65,1.,8)],"ranges":extrema,
+            "max_independent_H_error":max(row["independent_H_error"] for row in scanned),
+            "variance_flips":crosses,"adjoint_at_horizons":quadrature,
+            "logit_sum_at_0_1":[sum_logits(0.),sum_logits(1.)],
+            "min_sampled_logit_rank_gap":float(np.min(z_history[1]-z_history[0])),
+            "min_sampled_logit_decline":float(np.min(r*flow.f_at(history)-a[:,None]))}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--point",nargs=5,type=float,metavar=("L","DELTA","RHO","FRACTION","SKEW"))
@@ -575,9 +659,21 @@ def main():
     parser.add_argument("--source-tied-count",type=int,default=30)
     parser.add_argument("--source-case",nargs=5,type=float,metavar=("R","ALPHA0","ALPHA1","X0","X1"))
     parser.add_argument("--source-optimize",type=int)
+    parser.add_argument("--constant-growth-anchor",action="store_true")
+    parser.add_argument("--anchor-shifts",action="store_true")
+    parser.add_argument("--anchor-tie-control",action="store_true")
     args = parser.parse_args()
     if not (0<=args.count<=10000 and 0<=args.tune<=1000):
         parser.error("invalid search budget")
+    if args.constant_growth_anchor:
+        shifts = (7.,5.,6.,8.,BOX_LOGIT-3.06) if args.anchor_shifts else (7.,)
+        cases = [(L,False) for L in shifts]+([(7.,True)] if args.anchor_tie_control else [])
+        for L,tied in cases:
+            rows = [constant_growth_anchor(L,settings,tied) for settings in SETTINGS]
+            emit({"stage":"constant-growth-anchor","L":L,"tied_control":tied,"rows":rows})
+        return
+    if args.anchor_shifts or args.anchor_tie_control:
+        parser.error("anchor options require --constant-growth-anchor")
     if args.tied_uniform_limit:
         tied_uniform_limit(args.uniform_precision)
         return

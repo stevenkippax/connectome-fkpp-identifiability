@@ -163,6 +163,51 @@ def initial_bound(case, digits):
         return row
 
 
+def finite_horizon_fits(case, digits):
+    """Refit a fixed, distinct rival rate to each horizon using physical Taylor flows."""
+    with mp.workdps(digits+12):
+        r, s = (mp.mpf(case[key]) for key in ("rho1", "rho2"))
+        x, alpha = (tuple(map(mp.mpf, case[key])) for key in ("u0", "alpha1"))
+        first, last = map(mp.mpf, case["times"])
+        if not (min(r,s) > 0 and r != s and 0 < first < last and len(x) == len(alpha) == 2):
+            raise ValueError("use distinct positive rates and two ordered positive horizons")
+        goal = mp.power(10,-digits+3)
+
+        def refit(t):
+            fitted, target, _, defect = _shot(x, t*r, t*s, tuple(t*a for a in alpha), goal)
+            return tuple(b/t for b in fitted), target, defect
+
+        b_first, scan2, defect2 = refit(first)
+        b_last, scan3, defect3 = refit(last)
+        rival3 = taylor_flow(x,s,b_first,last)
+        restarted = taylor_flow(scan2,s,b_first,last-first)
+        delta = tuple(v-u for u,v in zip(scan3,rival3))
+        restart_error = _inf(tuple(v-y for v,y in zip(rival3,restarted)))
+        if restart_error > goal:
+            raise ArithmeticError("the unreset and restarted third scans disagree")
+        tau = last/first-1
+        growth1, growth2 = (tuple(first*v for v in a) for a in (alpha,b_first))
+        low, high = sorted((first*r,first*s))
+        if s < r:
+            growth1, growth2 = growth2, growth1
+            delta = tuple(-v for v in delta)
+        velocity0 = _velocity(x,low,growth1)
+        box = (mp.mpf(".001") <= low < high <= 1000 and
+               max(_inf(growth1),_inf(growth2)) <= 50 and
+               all(mp.mpf(".00001") <= q <= 1-mp.mpf(".00001") for q in x) and
+               mp.mpf(".001") <= tau <= 1000 and mp.hypot(*velocity0) >= mp.mpf("1e-8") and
+               abs(x[0]-x[1])+abs(growth1[0]-growth1[1]) >= mp.mpf("1e-8"))
+        fmt = lambda value: mp.nstr(value,digits)
+        vector = lambda values: [fmt(value) for value in values]
+        return dict(case=case, digits=digits, normalized_box=bool(box), rival_is_lower_rate=bool(s<r),
+                    normalized=dict(rho1=fmt(low),rho2=fmt(high),alpha1=vector(growth1),
+                                    alpha2=vector(growth2),u0=vector(x),tau=fmt(tau)),
+                    growth_at_first=vector(b_first),growth_at_last=vector(b_last),
+                    scaled_growth_difference=vector(r*(v-u)/(s-r) for u,v in zip(b_first,b_last)),
+                    shot_defects=vector((defect2,defect3)),third_state_delta=vector(delta),
+                    third_state_norm=fmt(mp.hypot(*delta)),third_restart_defect=fmt(restart_error))
+
+
 def uniform_loops(gap_text, digits, family="reference"):
     """Replay two consecutive common points on one nearly homogeneous pair."""
     with mp.workdps(digits+12):
@@ -364,6 +409,7 @@ def main():
     modes.add_argument("--fractions",nargs="+",help="endpoint and/or exact ray fractions")
     modes.add_argument("--gap-factors",nargs="+",help="shrink only s-r on the second-pocket reference")
     modes.add_argument("--leg-case",help="decimal JSON with rho1,rho2,u0 and alpha2; optional clocks seed an early return")
+    modes.add_argument("--finite-horizon-case",help="decimal JSON with rho1,rho2,alpha1,u0 and two elapsed times")
     modes.add_argument("--uniform-gaps",nargs="+",help="initial logit gaps for the fixed-rate, two-return control")
     parser.add_argument("--uniform-family",choices=UNIFORM_CONTROLS,default="reference",
                         help="double-return family for --uniform-gaps")
@@ -371,6 +417,11 @@ def main():
     args = parser.parse_args()
     if any(digits < 28 or digits > 100 for digits in args.digits):
         parser.error("use 28–100 requested decimal digits")
+    if args.finite_horizon_case:
+        case = json.loads(args.finite_horizon_case,parse_float=str)
+        for digits in args.digits:
+            print(json.dumps(finite_horizon_fits(case,digits)),flush=True)
+        return
     if args.leg_case:
         case = json.loads(args.leg_case,parse_float=str)
         for digits in args.digits:
