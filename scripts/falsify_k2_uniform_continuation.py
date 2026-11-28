@@ -179,17 +179,19 @@ def _taylor_inverse(point, digits, *, joint=False):
                     (logits[0]+logits[1])/2)
 
         guess = tuple(mp.mpf(str(point[key])) for key in ("A", "b", "A2", "b2"))
+        solver_options = {"tol": goal/1000, "maxsteps": 20, "verify": False}
         if joint:
-            exact = tuple(mp.findroot(measurements, guess, tol=goal, maxsteps=12, verify=False))
+            exact = tuple(mp.findroot(measurements, guess, **solver_options))
         else:
             def equations(A, A2, b2):
                 return measurements(A, fixed_b, A2, b2)[:3]
 
-            A, A2, b2 = mp.findroot(equations, (guess[0], guess[2], guess[3]), tol=goal, maxsteps=12, verify=False)
+            A, A2, b2 = mp.findroot(equations, (guess[0], guess[2], guess[3]), **solver_options)
             exact = (A, fixed_b, A2, b2)
         residual = measurements(*exact)
-        if max(map(abs, residual if joint else residual[:3])) > goal:
-            raise NumericalError("independent physical Taylor equations did not converge")
+        defect = max(map(abs, residual if joint else residual[:3]))
+        if defect > goal:
+            raise NumericalError(f"physical Taylor residual {mp.nstr(defect, 7)} exceeded {mp.nstr(goal, 2)}")
         A, b, A2, b2 = exact
         p0, p1 = (value*(1-value) for value in x)
         spread = x[0]-x[1]
@@ -232,6 +234,8 @@ def taylor_path(anchor, targets, digits, check_digits, step, emit):
         bracket = None
         status = "target"
         floor = number(10)**(-digits+5)
+        advance = number(step)
+        minimum_advance = advance/16
         try:
             for target in targets:
                 target = number(target)
@@ -239,14 +243,23 @@ def taylor_path(anchor, targets, digits, check_digits, step, emit):
                     raise ValueError("Taylor-only b targets must increase beyond the anchor")
                 while number(current["b"]) < target:
                     old_b = number(current["b"])
-                    next_b = min(target, old_b+number(step))
+                    next_b = min(target, old_b+advance)
                     change = next_b-old_b
                     guess = {"b": next_b}
                     for key, late_slope in (("A", "-1"), ("A2", "-1.014"), ("b2", "1.014")):
                         slope = (number(current[key])-number(previous[key]))/(old_b-number(previous["b"])) if previous else number(late_slope)
                         guess[key] = number(current[key])+change*slope
-                    solved = qualify(_taylor_inverse(guess, digits), guess, max(number(".02"), change/3))
+                    try:
+                        solved = qualify(_taylor_inverse(guess, digits), guess, max(number(".02"), change/3))
+                    except (NumericalError, ArithmeticError, ValueError) as exc:
+                        if change/2 < minimum_advance:
+                            raise
+                        emit({"kind": "taylor_path_retry", "from_b": str(old_b), "attempted_b": str(next_b),
+                              "reason": str(exc), "reduced_b_step": str(change/2)})
+                        advance = change/2
+                        continue
                     previous, current = current, solved
+                    advance = min(number(step), advance*number("1.5"))
                     emit({"kind": "taylor_fixed_b", "requested": next_b == target,
                           "A_predictor_error": str(number(current["A"])-guess["A"]), **current})
                     mean = number(current["mean_gap"])
