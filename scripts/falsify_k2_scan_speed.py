@@ -40,6 +40,8 @@ def speed_margin(case, control=None):
 def secant_margin(case, control, width=None):
     """Try to make the endpoint speed exceed the mean velocity on the preceding window."""
     r, a, z = case.rho1, np.array(case.alpha1), logit(case.u0)
+    if np.linalg.norm(initial_velocity(r,a,z)) < 1e-8:
+        raise ScoutFailure("excluded stationary initial data")
     flow = solve_flow(r, a, z, 1., control, dense_output=True)
     h = np.array([width]) if width is not None else np.unique(np.r_[np.geomspace(.005,1.,20),np.linspace(.1,1,20)])
     chord = (flow.z[:,None] - flow.at(1-h)) / h
@@ -54,6 +56,21 @@ def secant_margin(case, control, width=None):
                 margin=norms[j]-speed, endpoint_velocity=velocity, chord_velocity=chord[:,j])
 
 
+def precise_secant(case, width, digits):
+    from mpmath import mp
+    from falsify_k2_level_precision import taylor_flow
+    with mp.workdps(digits+12):
+        r, h = mp.mpf(str(case.rho1)), mp.mpf(str(width))
+        a = tuple(mp.mpf(str(value)) for value in case.alpha1)
+        x = tuple(mp.mpf(str(value)) for value in case.u0)
+        early, end = (taylor_flow(x,r,a,t) for t in (1-h,1))
+        vel = [a[i]-r*(end[i]-end[1-i])/(end[i]*(1-end[i])) for i in range(2)]
+        chord = [mp.log(y*(1-xi)/(xi*(1-y)))/h for xi,y in zip(early,end)]
+        v, c = max(map(abs,vel)), max(map(abs,chord))
+        return dict(case=case._asdict(), width=width, digits=digits,
+                    relative_margin=mp.nstr(c/v-1,digits), margin=mp.nstr(c-v,digits))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--case", action="append")
@@ -61,10 +78,18 @@ def main():
     p.add_argument("--seed", type=int, default=20261128)
     p.add_argument("--secant", action="store_true")
     p.add_argument("--width", type=float)
+    p.add_argument("--digits", type=int, help="verify one single-path speed margin by physical Taylor integration")
     args=p.parse_args()
+    if args.width is not None and not 0 < args.width <= 1:
+        p.error("the velocity window must lie inside the first scan interval")
+    if args.digits is not None and (not args.case or not args.secant or args.width is None or args.digits < 30):
+        p.error("Taylor verification requires --case, --secant, --width and at least 30 digits")
     if args.case:
         for raw in args.case:
             c=AttackCase(**json.loads(raw))
+            if args.digits is not None:
+                emit(precise_secant(c,args.width,args.digits))
+                continue
             for control in (SolverSettings(1e-12,1e-14,"DOP853"), SolverSettings(1e-13,1e-15,"Radau")):
                 emit(secant_margin(c, control,args.width) if args.secant else speed_margin(c, control))
         return

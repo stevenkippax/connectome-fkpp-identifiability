@@ -1,0 +1,137 @@
+"""Force an interior switch in the fastest logit coordinate and test the scan-2 speed chord."""
+
+import argparse
+import json
+
+import numpy as np
+from scipy.integrate import solve_ivp
+
+from falsify_k2_cases import AttackCase
+from falsify_k2_finite_kernel import velocity_window
+from falsify_k2_kernel_corners import double_flip
+from falsify_k2_flow import NumericalError, SolverSettings, f, initial_velocity, logit, solve_flow
+from falsify_k2_two_rho import emit
+
+
+def tie_case(rng, index):
+    """Pick a time where |z'0|=|z'1|, then recover an admissible time-zero state."""
+    x = 1 / (1 + np.exp(-rng.uniform(-8., 7., 2)))
+    rho = 10 ** rng.uniform(-2.6, 1.4)
+    speed = 10 ** rng.uniform(-2.6, 1.4)
+    direction = np.array([1., -1. if index % 3 == 0 else 1.])
+    alpha = rho*f(logit(x)) + speed*direction*rng.choice([-1., 1.])
+    if max(abs(alpha)) > 50:
+        return
+    tie = rng.uniform(.002, .998)
+
+    def backwards(t, state):
+        return rho*(state - state[::-1]) - alpha*state*(1-state)
+
+    def wall(t, state):
+        return min(np.min(state), 1.-np.max(state)) - 1e-5
+
+    wall.terminal = True
+    sol = solve_ivp(backwards, (0., tie), x, events=wall, method="DOP853", rtol=1e-12, atol=1e-14)
+    if not sol.success or len(sol.t_events[0]):
+        return
+    start = sol.y[:, -1]
+    if np.linalg.norm(initial_velocity(rho, alpha, logit(start))) < 1e-8:
+        return
+    if abs(start[0]-start[1])+abs(alpha[0]-alpha[1]) < 1e-8:
+        return
+    return AttackCase(f"speed-tie-{index}",rho,rho+.001,tuple(alpha),tuple(start),1.), tie
+
+
+def free_cases(rng, count):
+    for index in range(count):
+        r = 10**rng.uniform(-3, 2.6)
+        z = rng.uniform(-11.45, 11.45, 2)
+        x = 1/(1+np.exp(-z))
+        if index % 3 == 0:
+            a = rng.uniform(-45., 45., 2)
+        elif index % 3 == 1:
+            a = r*f(z) + 10**rng.uniform(-5., 1.)*rng.uniform(-1., 1., 2)
+        else:
+            a = rng.uniform(-40., 40.) + rng.uniform(-5., 5., 2)
+        if max(abs(a)) > 50 or np.linalg.norm(initial_velocity(r,a,z)) < 1e-8:
+            continue
+        yield AttackCase(f"operator-free-{index}",r,r+.001,tuple(a),tuple(x),1.), None
+
+
+def diagnostic(case, control, tie=None):
+    r, a = case.rho1, np.asarray(case.alpha1)
+    start = logit(case.u0)
+    if (np.linalg.norm(initial_velocity(r,a,start)) < 1e-8 or
+            abs(case.u0[0]-case.u0[1])+abs(a[0]-a[1]) < 1e-8):
+        raise NumericalError("excluded initial data")
+    path = solve_flow(r, a, start, 1., control, dense_output=True)
+    initial = a-r*f(start)
+    terminal = a-r*path.f
+    chord = path.z-start
+    if np.max(abs(terminal)) < 1e-8:
+        raise NumericalError("terminal speed below resolution")
+    end, average = velocity_window(path, 0., 1., r, control)
+    if np.linalg.cond(average) > 1e9:
+        raise NumericalError("ill-conditioned average velocity propagator")
+    operator = np.linalg.solve(average.T,end.T).T
+    return dict(case=case._asdict(), method=control.method, tie_time=tie,
+                dominant_switched=bool(np.argmax(abs(initial)) != np.argmax(abs(terminal))),
+                opposed=bool(np.prod(initial)<0), initial_velocity=initial, terminal_velocity=terminal,
+                chord=chord, secant_margin=np.max(abs(chord))-np.max(abs(terminal)),
+                relative_margin=np.max(abs(chord))/np.max(abs(terminal))-1,
+                inverse_operator=operator, operator_excess=np.linalg.norm(operator,ord=np.inf)-1,
+                identity_defect=np.max(abs(operator@chord-terminal)))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--count", type=int, default=1500)
+    p.add_argument("--seed", type=int, default=20261130)
+    p.add_argument("--design", choices=("tie", "free", "cross"), default="tie")
+    p.add_argument("--case", help="reintegrate a forward initial-value case independently with both solvers")
+    args = p.parse_args()
+    if args.case:
+        case = AttackCase(**json.loads(args.case))
+        for control in (SolverSettings(1e-12,1e-14,"DOP853"),SolverSettings(1e-13,1e-15,"Radau")):
+            emit(diagnostic(case, control))
+        return
+    rng = np.random.default_rng(args.seed)
+    counts = dict(attempts=args.count, accepted=0, switched=0, opposed=0, operator_over_one=0,
+                  negative_chord=0, poor_identity=0)
+    best = {}
+    if args.design == "tie":
+        designs = (tie_case(rng,index) for index in range(args.count))
+    elif args.design == "free":
+        designs = free_cases(rng,args.count)
+    else:
+        # Move the end of an event-locked orbit into the unit velocity window.
+        designs = ((case._replace(rho1=case.rho1*(1+case.tau),
+                                  rho2=case.rho1*(1+case.tau)+.001,
+                                  alpha1=tuple(np.asarray(case.alpha1)*(1+case.tau)),tau=1.), None)
+                   for case in double_flip(args.seed,args.count)
+                   if max(abs(np.asarray(case.alpha1)))*(1+case.tau) <= 50
+                   and case.rho1*(1+case.tau) <= 999.999)
+    for result in designs:
+        if result is None:
+            continue
+        case, tie = result
+        try:
+            row = diagnostic(case, SolverSettings(), tie)
+        except (NumericalError, ArithmeticError, ValueError, np.linalg.LinAlgError):
+            continue
+        if row["identity_defect"] > 1e-8 * max(1., np.max(abs(row["terminal_velocity"]))):
+            counts["poor_identity"] += 1
+            continue
+        counts["accepted"] += 1
+        counts["switched"] += row["dominant_switched"]
+        counts["opposed"] += row["opposed"]
+        counts["operator_over_one"] += row["operator_excess"] > 1e-8
+        counts["negative_chord"] += row["relative_margin"] < -1e-8
+        for label, score in (("operator",row["operator_excess"]),("chord",-row["relative_margin"])):
+            if label not in best or score > best[label][0]:
+                best[label] = (score,row)
+    emit(dict(counts=counts, design=args.design, seed=args.seed, best={k: pair[1] for k,pair in best.items()}))
+
+
+if __name__ == "__main__":
+    main()

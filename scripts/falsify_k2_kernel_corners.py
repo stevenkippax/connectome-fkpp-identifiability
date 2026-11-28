@@ -139,6 +139,8 @@ def main():
     accepted = generated = 0
     by_sign = np.zeros(5, dtype=int)
     best = [None]*5
+    spectral_best = None
+    spectral_negative = 0
     generator = double_flip if args.double_flip else cases
     for case in generator(args.seed, args.count):
         generated += 1
@@ -147,6 +149,11 @@ def main():
         except (ValueError, ArithmeticError, np.linalg.LinAlgError):
             continue
         accepted += 1
+        eig = float(np.linalg.eigvals(row["matrices"][0]).real.min())
+        ratio = eig / max(row["singulars"][0,0], 1e-200)
+        spectral_negative += eig < -1e-8 and ratio < -1e-7
+        if row["singulars"][0,-1] > 1e-8 and (spectral_best is None or ratio < spectral_best["ratio"]):
+            spectral_best = dict(ratio=ratio, real_part=eig, case=row["case"])
         for j, (ratio, singular) in enumerate(zip(row["ratios"], row["singulars"])):
             if singular[-1] <= 1e-8 or not np.isfinite(ratio):
                 continue
@@ -154,6 +161,7 @@ def main():
             if best[j] is None or ratio < best[j][0]:
                 best[j] = (ratio, row)
     emit(dict(seed=args.seed, attempted=args.count, generated=generated, accepted=accepted, negative_counts=by_sign,
+              spectral_negative=spectral_negative, spectral_minimum=spectral_best,
               most_negative=[dict(index=i, **value[1]) for i,value in enumerate(best) if value is not None]))
 
 

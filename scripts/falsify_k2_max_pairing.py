@@ -323,6 +323,7 @@ def main():
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--case", action="append", help="AttackCase in JSON")
     parser.add_argument("--finalists")
+    parser.add_argument("--b2-input", help="use opposite-velocity-then-exit cases from finite-kernel JSON lines")
     parser.add_argument("--random-count", type=int, default=60)
     parser.add_argument("--horizon", type=float, default=30.0)
     parser.add_argument(
@@ -356,6 +357,12 @@ def main():
             *finalists(args.finalists),
         ]
     )
+    if args.b2_input:
+        if args.case:
+            parser.error("select either --b2-input or --case")
+        with open(args.b2_input) as source:
+            cases = [AttackCase(**row["case"]) for row in map(json.loads, source)
+                     if row.get("opposite_then_exit")]
     if args.only:
         if missing := set(args.only) - {c.name for c in cases}:
             parser.error("unknown selectors " + str(sorted(missing)))

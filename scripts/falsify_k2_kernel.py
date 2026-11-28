@@ -43,6 +43,9 @@ def kernel(case, settings, *, horizon=20.0, verify=False):
     signed_ratio = (
         np.sign(np.linalg.det(matrices)) * singulars[:, 1] / np.maximum(singulars[:, 0], 1e-300)
     )
+    eig = np.linalg.eigvals(matrices).real.min(axis=1)
+    spectral_score = eig / np.maximum(singulars[:, 0], 1e-300)
+    j = int(np.argmin(spectral_score))
     i = int(np.argmin(signed_ratio))
     row = dict(
         case=case._asdict(),
@@ -54,6 +57,9 @@ def kernel(case, settings, *, horizon=20.0, verify=False):
         singular_values=singulars[i],
         ratio_at_requested_tau=signed_ratio[np.flatnonzero(times == case.tau)[0]],
         negative_resolved_samples=np.sum((signed_ratio < -1e-6) & (singulars[:, 1] > 1e-9)),
+        minimum_real_part=eig[j], spectral_ratio=spectral_score[j], spectral_tau=times[j],
+        trace_at_spectral_minimum=np.trace(matrices[j]),
+        negative_spectral_samples=np.count_nonzero((spectral_score < -1e-6) & (eig < -1e-9)),
     )
     if verify:
         # Independent single forced IVP, started with -K1 so no subtraction of the
