@@ -1,0 +1,49 @@
+name: Verify Lean 4 Proof and Numerical Suite
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lean4:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> $GITHUB_PATH
+      - name: Fetch Mathlib cache and build
+        run: |
+          lake exe cache get
+          lake build
+      - name: Verify zero sorry and standard axioms only
+        run: |
+          ! grep -rnE '\b(sorry|axiom)\b' ConnectomeFKPP.lean ConnectomeFKPP/
+          lake env lean --stdin << 'EOF'
+          import ConnectomeFKPP
+          #print axioms ConnectomeFKPP.ConnectomeGraph.quadM_pos_of_nonuniform
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m2_uncoupled_mimic
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m2_nonneg_mimic_iff
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m2_nonneg_rho_degree_lower_bound
+          #print axioms ConnectomeFKPP.ConnectomeGraph.continuous_time_identifiability
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m3_known_time_full_rank_iff
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m3_laplacian_eigenvector_no_degeneracy
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m3_unknown_tau_full_rank_iff
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m3_known_uncoupling_integral_iff
+          #print axioms ConnectomeFKPP.ConnectomeGraph.BalancedEquitablePartition.antisymmetric_all_m_unknown_interval_dual
+          #print axioms ConnectomeFKPP.ConnectomeGraph.BalancedEquitablePartition.antisymmetric_m3_known_time_globally_impossible
+          EOF
+
+  python-suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install scientific dependencies
+        run: pip install numpy scipy sympy
+      - name: Run symbolic and numerical verification suite
+        run: python3 verify_all_theorems.py
