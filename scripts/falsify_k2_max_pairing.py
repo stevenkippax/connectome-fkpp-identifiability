@@ -4,7 +4,9 @@ import argparse
 import json
 
 import numpy as np
+from scipy.integrate import solve_ivp
 from scipy.optimize import differential_evolution
+from scipy.special import expit
 
 from falsify_k2_cases import AttackCase, iter_cases
 from falsify_k2_flow import (
@@ -20,7 +22,7 @@ from falsify_k2_flow import (
     solve_flow,
     solve_pair_tail,
 )
-from falsify_k2_search import BOUNDS, ScoutFailure, as_case, score
+from falsify_k2_search import BOUNDS, ScoutFailure, as_case, score, solve_to_match
 from falsify_k2_two_interval import LEVEL_RETURN
 from falsify_k2_two_rho import emit, extra_cases, finalists
 
@@ -35,7 +37,7 @@ def products(displacement, field):
     good = (length > 1e-290) & (size > 1e-290)
     a = np.divide(displacement, length, where=good, out=np.zeros_like(displacement))
     b = np.divide(field, size, where=good, out=np.zeros_like(field))
-    angular = np.where(good, np.max(a*b, axis=0), np.inf)
+    angular = np.where(good, np.max(a * b, axis=0), np.inf)
     return np.max(displacement * field, axis=0), angular
 
 
@@ -206,9 +208,117 @@ def diagnose(case, settings, dense=False, unreset=False, horizon=30.0, samples=1
     return report
 
 
+def switches(seed, count):
+    """Minimize C6a over entire time traces using unscaled physical sensitivities."""
+    rng = np.random.default_rng(seed)
+    times = np.unique(np.r_[np.geomspace(0.001, 40.0, 124), np.linspace(0.02, 4, 71)])
+    best = {}
+    successes = {}
+    skipped = {}
+    negative = []
+    rank_reversals = 0
+    extremal_switches = 0
+    for index in range(count):
+        family = ("fast-slow", "mixed", "comparable")[index % 3]
+        x1 = expit(rng.uniform(-4.5, 3.0))
+        if family == "fast-slow":
+            rho = 10 ** rng.uniform(-3, 0.4)
+            a = np.array([rng.uniform(4, 40), rng.uniform(-3, 4)])
+            z_first = logit([x1])[0] - (a[0] - a[1]) * rng.uniform(0.14, 1.35)
+            x0 = expit(np.clip(z_first, -11.5, 11.5))
+        elif family == "mixed":
+            rho = 10 ** rng.uniform(-1.3, 1.7)
+            a = np.array([rng.uniform(1, 40), -rng.uniform(0.5, 40)])
+            x0 = rng.uniform(1e-5, x1)
+        else:
+            rho = 10 ** rng.uniform(-3, 1.5)
+            a = rng.uniform(-10, 10, 2)
+            x0 = expit(rng.uniform(-5.5, 5.5))
+        c = AttackCase(
+            f"switch-{index:04d}", float(rho), float(rho + 0.001), tuple(a), (x0, x1), 1.0
+        )
+        try:
+            snapshot, dr, da = solve_to_match(rho, a, c.u0)
+            if np.min(np.minimum(snapshot, 1 - snapshot)) < 1e-8:
+                raise ScoutFailure("scan 2 near physical precision wall")
+            h = np.linalg.solve(da, -dr)
+
+            def rhs(t, q):
+                x, y, w0, w1 = q
+                gap = x - y
+                p0, p1 = x * (1 - x), y * (1 - y)
+                return (
+                    a[0] * p0 - rho * gap,
+                    a[1] * p1 + rho * gap,
+                    a[0] * (1 - 2 * x) * w0 + rho * (w1 - w0) + h[0] * p0 - gap,
+                    a[1] * (1 - 2 * y) * w1 + rho * (w0 - w1) + h[1] * p1 + gap,
+                )
+
+            # Stop on entry into either wall layer. The independent logit sweep
+            # covers the omitted tail without clamping either coordinate.
+            def wall(t, q):
+                return min(q[0], q[1], 1 - q[0], 1 - q[1]) - 1e-8
+
+            wall.terminal = True
+            wall.direction = -1
+            sol = solve_ivp(
+                rhs,
+                (0.0, times[-1]),
+                np.r_[snapshot, 0.0, 0.0],
+                t_eval=times,
+                rtol=1e-12,
+                atol=1e-14,
+                method="DOP853",
+                events=wall,
+            )
+            if not sol.success or not len(sol.t):
+                raise ScoutFailure("no resolved physical-coordinate post-scan sample")
+            u, y = sol.y[:2], sol.y[2:]
+            H = h[:, None] * u * (1 - u) - (u - u[::-1])
+            margin, angle = products(y, H)
+            qualified = (np.hypot(*y) > 1e-9) & (np.hypot(*H) > 1e-9)
+            if not np.any(qualified):
+                raise ScoutFailure("unresolved sensitivity or forcing")
+            idx = int(np.argmin(np.where(qualified, angle, np.inf)))
+            row = dict(
+                case=c._replace(tau=float(sol.t[idx]))._asdict(),
+                family=family,
+                angle=angle[idx],
+                margin=margin[idx],
+                components=(y * H)[:, idx],
+                y=y[:, idx],
+                force=H[:, idx],
+            )
+            if family not in best or row["angle"] < best[family]["angle"]:
+                best[family] = row
+            if row["angle"] < 0:
+                negative.append(row)
+            ranks = np.r_[c.u0[0] - c.u0[1], snapshot[0] - snapshot[1], u[0] - u[1]]
+            rank_reversals += int(np.any(ranks > 1e-9) and np.any(ranks < -1e-9))
+            speeds = a[:, None] - rho * (u - u[::-1]) / (u * (1 - u))
+            order = speeds[0] - speeds[1]
+            extremal_switches += int(np.any(order > 1e-8) and np.any(order < -1e-8))
+            successes[family] = successes.get(family, 0) + 1
+        except (ScoutFailure, OverflowError, np.linalg.LinAlgError, FloatingPointError) as exc:
+            key = str(exc)
+            skipped[key] = skipped.get(key, 0) + 1
+    emit(
+        dict(
+            seed=seed,
+            count=count,
+            accepted=successes,
+            skipped=skipped,
+            best=best,
+            rank_reversals=rank_reversals,
+            velocity_order_switches=extremal_switches,
+            negative=negative,
+        )
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("sweep", "replay", "optimize"))
+    parser.add_argument("mode", choices=("sweep", "replay", "optimize", "switches"))
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--case", action="append", help="AttackCase in JSON")
     parser.add_argument("--finalists")
@@ -221,6 +331,9 @@ def main():
     parser.add_argument("--generations", type=int, default=10)
     parser.add_argument("--population", type=int, default=5)
     args = parser.parse_args()
+    if args.mode == "switches":
+        switches(args.seed, args.random_count)
+        return
     if args.mode == "optimize":
         optimize(args.seed, args.generations, args.population)
         return
