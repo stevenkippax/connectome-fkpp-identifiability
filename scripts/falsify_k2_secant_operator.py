@@ -8,9 +8,9 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 from falsify_k2_cases import AttackCase
-from falsify_k2_finite_kernel import velocity_window
+from falsify_k2_finite_kernel import response, velocity_window
 from falsify_k2_kernel_corners import double_flip
-from falsify_k2_flow import NumericalError, SolverSettings, f, initial_velocity, logit, solve_flow
+from falsify_k2_flow import NumericalError, SolverSettings, f, initial_velocity, logit, shoot_alpha, solve_flow
 from falsify_k2_two_rho import emit
 
 
@@ -97,20 +97,58 @@ def diagnostic(case, control, tie=None, duration=1.):
                 identity_defect=np.max(abs(operator@chord-terminal)))
 
 
+def reverse_fit(case, r, control):
+    """Fix the high-rate collapse path, reconstruct the low-rate shot, and check Leg 1."""
+    s, b = case.rho1, np.asarray(case.alpha1)
+    z0 = logit(case.u0)
+    initial_scale = max(1.,np.max(abs(b-s*f(z0))))
+    control = replace(control,first_step=.005/initial_scale)
+    v = solve_flow(s,b,z0,1.,control,dense_output=True)
+    shot = shoot_alpha(r,z0,v.z,b,control)
+    u = solve_flow(r,shot.alpha,z0,1.,control,dense_output=True)
+    k = r/s
+    class Window:
+        @staticmethod
+        def at(t):
+            return v.at(k+t)
+
+    P,U = velocity_window(Window,0.,1.-k,s,control)
+    nodes,weights = np.polynomial.legendre.leggauss(16 if control.method=="DOP853" else 28)
+    early = response(u,v,k,1.,r,(1+nodes)/2,weights/2,control)
+    pure = np.linalg.solve(U.T,P.T).T
+    product = pure@early
+    delta = k*b-shot.alpha
+    velocity = b-s*v.f
+    return dict(rho1=r,rho2=s,alpha1=shot.alpha,alpha2=b,u0=case.u0,method=control.method,
+                scan2_defect=np.max(abs(u.z-v.z)), kappa=k, delta=delta,
+                interval_speed_operator=pure, pure_norm=np.linalg.norm(pure,ord=np.inf),
+                product=product, product_norm=np.linalg.norm(product,ord=np.inf),
+                relative_speed_margin=1-(1-k)*np.max(abs(velocity))/np.max(abs(delta)),
+                velocity_identity_defect=np.max(abs((1-k)*velocity+product@delta)))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--count", type=int, default=1500)
     p.add_argument("--seed", type=int, default=20261130)
     p.add_argument("--design", choices=("tie", "free", "cross", "collapse"), default="tie")
     p.add_argument("--duration",type=float,default=1.,help="width of the single-flow replay window")
+    p.add_argument("--fit-rho",type=float,help="fix this case as the high-rate flow and fit the specified lower rate")
     p.add_argument("--case", help="reintegrate a forward initial-value case independently with both solvers")
     args = p.parse_args()
+    if args.fit_rho is not None and not args.case:
+        p.error("select the fixed high-rate flow with --case")
     if not 0 < args.duration <= 1000 or (args.duration != 1 and not args.case):
         p.error("a custom positive window width requires a selected case")
     if args.case:
         case = AttackCase(**json.loads(args.case))
+        if args.fit_rho is not None and (not .001 <= args.fit_rho < case.rho1 or args.duration != 1):
+            p.error("choose a lower positive rate and use the unit first scan interval")
         for control in (SolverSettings(1e-12,1e-14,"DOP853"),SolverSettings(1e-13,1e-15,"Radau")):
-            emit(diagnostic(case, control,duration=args.duration))
+            if args.fit_rho is None:
+                emit(diagnostic(case, control,duration=args.duration))
+            else:
+                emit(reverse_fit(case,args.fit_rho,control))
         return
     rng = np.random.default_rng(args.seed)
     counts = dict(attempts=args.count, accepted=0, switched=0, opposed=0, operator_over_one=0,

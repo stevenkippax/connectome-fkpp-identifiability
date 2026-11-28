@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import brentq
+from scipy.optimize import brentq, differential_evolution
 
 from falsify_k2_cases import AttackCase
-from falsify_k2_flow import SolverSettings, logit, sigmoid, sigmoid_difference, sigmoid_prime, solve_flow, solve_pair_tail
+from falsify_k2_flow import SolverSettings, f, logit, sigmoid, sigmoid_difference, sigmoid_prime, solve_flow, solve_pair_tail
 from falsify_k2_level_continuation import (NUMERICAL_FAILURES, Q_FLOOR, Q_SLOPE_FLOOR, _event, _measure,
                                            _sign_brackets)
 from falsify_k2_two_interval import paired_sample, shoot
@@ -53,9 +53,11 @@ def _slope_metrics(case, alpha2, z, zv, gap):
         upper_relative = np.maximum(j_u, j_v) / norm2_mean
         joint_relative = np.maximum(np.abs(j_u), np.abs(j_v)) / norm2_mean
         endpoint_imbalance = (d2_v - d2_u) / norm2_mean
+        relative_q = terms["Q"] / (terms["Dbar_norm"] * terms["gap"])
     return {**terms, "D_u_norm_sq": d2_u, "D_v_norm_sq": d2_v,
             "J_u": j_u, "J_v": j_v, "M": normalized, "relative_larger_J": upper_relative,
             "relative_joint_defect": joint_relative, "relative_endpoint_imbalance": endpoint_imbalance,
+            "relative_Q": relative_q,
             "J_u_identity_defect": terms["Q_slope"] - d2_u - j_u,
             "J_v_identity_defect": terms["Q_slope"] - d2_v - j_v}
 
@@ -70,11 +72,47 @@ def _stored_bound(case, alpha2, event):
             "M_upper": event["Q_slope"] / lower if lower else None}
 
 
-def _scout(case, horizon, samples):
+def _wall_growth(alpha, rho):
+    a0, a1 = alpha
+    center = (a0 + a1) / 2
+    spread = (a0 - a1) / 2
+    contrast = spread**2 / (np.hypot(rho, spread) + rho)
+    return [float(center + contrast), float(-center + contrast)]
+
+
+def _regime_facts(case, z1, alpha2):
+    a, b = np.array(case.alpha1), np.array(alpha2)
+    r, s = case.rho1, case.rho2
+    delta = r / s * b - a
+    uvel, vvel = a - r * f(z1), b - s * f(z1)
+    same_sign = bool(np.min(np.abs(delta)) > 1e-9 and delta[0] * delta[1] > 0.)
+    aligned = bool(same_sign and np.max(np.sign(delta[0]) * np.r_[uvel, vvel]) < -1e-9)
+    base, other = _wall_growth(a, r), _wall_growth(b, s)
+    return {"delta": delta.tolist(), "strict_same_sign": same_sign, "strict_aligned_decreasing": aligned,
+            "mixed_alpha1": bool(a[0] * a[1] < 0), "base_wall_growth": base, "v_wall_growth": other,
+            "base_interior_regime": bool(min(base) > 1e-8), "both_interior_regime": bool(min(base + other) > 1e-8),
+            "scan2_logit_velocity_u": uvel.tolist(), "scan2_logit_velocity_v": vvel.tolist()}
+
+
+def _usable(values):
+    return ((values["gap"] > 1e-8) & (values["wall_distance"] > 1e-7) & (values["Dbar_norm"] > 1e-9)
+            & np.isfinite(values["relative_Q"]))
+
+
+def _negative(values):
+    return _usable(values) & (values["Q"] < -1e-14) & (values["relative_Q"] < -1e-6)
+
+
+def _scout(case, horizon, samples, *, regime=False, require_aligned=False):
     settings = SETTINGS[0]
     first, shot, speed, heterogeneity = shoot(case, settings, False)
     if min(speed, heterogeneity) < 1e-6:
         raise ValueError("near-stationary or homogeneous initial condition")
+    facts = _regime_facts(case, first.z, shot.alpha) if regime else {}
+    facts_valid = facts.get("strict_same_sign") and facts.get("mixed_alpha1") and facts.get("base_interior_regime")
+    if regime and (not facts_valid or (require_aligned and not facts["strict_aligned_decreasing"])):
+        return {"case": case._asdict(), "alpha2": shot.alpha.tolist(), **facts,
+                "screened": "outside requested mixed interior regime", "events": []}
     pair = solve_pair_tail(case.rho1, case.alpha1, case.rho2, shot.alpha, first.z, horizon, settings,
                            dense_output=True)
 
@@ -86,11 +124,17 @@ def _scout(case, horizon, samples):
     turns = [brentq(lambda t: float(measure(t)["Q_slope"]), *bracket, xtol=5e-12)
              for bracket in _sign_brackets(grid, values["Q_slope"], Q_SLOPE_FLOOR / 10)]
     grid = np.unique(np.r_[grid, turns])
-    events = [_event(case, measure, bracket) for bracket in _sign_brackets(grid, measure(grid)["Q"], Q_FLOOR)]
+    values = measure(grid)
+    events = [_event(case, measure, bracket) for bracket in _sign_brackets(grid, values["Q"], Q_FLOOR)]
     z, zv, _ = paired_sample(pair, grid)
     rank = np.r_[case.u0[0] - case.u0[1], first.z[0] - first.z[1], z[0] - z[1]]
     rank_v = np.r_[case.u0[0] - case.u0[1], shot.flow.z[0] - shot.flow.z[1], zv[0] - zv[1]]
+    valid = np.flatnonzero(_usable(values))
+    lowest_q = min(valid, key=lambda index: values["relative_Q"][index]) if len(valid) else None
+    pocket = None if lowest_q is None else {"tau": float(grid[lowest_q]),
+                                           **{k: float(v[lowest_q]) for k, v in values.items()}}
     return {"case": case._asdict(), "alpha2": shot.alpha.tolist(), "events": events,
+            "Q_minimum": pocket, "negative_Q_samples": int(np.count_nonzero(_negative(values))), **facts,
             "rho_ratio": case.rho2 / case.rho1, "scan2_logit_mismatch": float(np.max(np.abs(shot.residual))),
             "rank_reversal_u": bool(np.min(rank) < 0 < np.max(rank)),
             "rank_reversal_v": bool(np.min(rank_v) < 0 < np.max(rank_v)), "initial_speed": speed}
@@ -119,6 +163,26 @@ def _replay(case, event):
                          "scan3_gap": sigmoid_difference(v.at(t), u.at(t)).tolist()})
         except NUMERICAL_FAILURES as error:
             rows.append({"method": settings.method, "resolved": False, "error": str(error)})
+    return rows
+
+
+def _replay_q_sample(case, tau):
+    rows = []
+    for settings in SETTINGS:
+        try:
+            _, shot, _, _ = shoot(case, settings, False)
+            start = logit(case.u0)
+            u = solve_flow(case.rho1, case.alpha1, start, 1 + tau, settings, dense_output=True)
+            v = solve_flow(case.rho2, shot.alpha, start, 1 + tau, settings, dense_output=True)
+            gap = sigmoid_difference(v.z, u.z)
+            metric = _slope_metrics(case, shot.alpha, u.z, v.z, gap)
+            rows.append({"method": settings.method, "rtol": settings.rtol, "atol": settings.atol,
+                         "tau": tau, "alpha2": shot.alpha.tolist(), **_regime_facts(case, u.at(1.), shot.alpha),
+                         **{k: float(val) if np.isfinite(val) else None for k, val in metric.items()},
+                         "negative_resolved": bool(_negative(metric)), "state_gap": gap.tolist(),
+                         "independent_scan2_logit_gap": float(np.max(np.abs(v.at(1.) - u.at(1.))))})
+        except NUMERICAL_FAILURES as error:
+            rows.append({"method": settings.method, "error": str(error), "negative_resolved": False})
     return rows
 
 
@@ -166,11 +230,179 @@ def _families(seed, count):
             yield family, AttackCase(f"{family}-{index:03d}", r, s, tuple(map(float, a)), tuple(map(float, x)), 24.)
 
 
+def _regime_inputs(path, counts):
+    for line in Path(path).read_text().splitlines():
+        row = json.loads(line)
+        if row.get("kind") != "case" or "case" not in row:
+            continue
+        counts["stored_designs"] += 1
+        try:
+            case = AttackCase(**row["case"])
+        except TypeError:
+            counts["stored_invalid_case"] += 1
+            continue
+        a0, a1 = case.alpha1
+        delta = row.get("delta_original")
+        if delta is None:
+            counts["stored_no_fit"] += 1
+            continue
+        if min(abs(x) for x in delta) <= 1e-9 or delta[0] * delta[1] <= 0.:
+            counts["stored_outside_same_sign"] += 1
+            continue
+        if a0 * a1 >= 0:
+            counts["stored_not_mixed"] += 1
+            continue
+        if min(_wall_growth(case.alpha1, case.rho1)) <= 1e-8:
+            counts["stored_base_wall_not_repelling"] += 1
+            continue
+        yield case
+
+
+def _de_case(point):
+    r, gap, a, b = np.exp(point[:4])
+    x = sigmoid(point[4:6])
+    return AttackCase("regime-a-de", float(r), float(r + gap), (-float(a), float(b)),
+                      tuple(map(float, x)), float(np.exp(point[6])))
+
+
+def _de_pocket(case, *, require_aligned):
+    settings = SETTINGS[0]
+    a0, a1 = case.alpha1
+    if a0 * a1 >= 0 or min(_wall_growth(case.alpha1, case.rho1)) < 1e-8:
+        return None
+    first, shot, speed, heterogeneity = shoot(case, settings, False)
+    if min(speed, heterogeneity) < 1e-6:
+        return None
+    facts = _regime_facts(case, first.z, shot.alpha)
+    if not facts["strict_same_sign"] or (require_aligned and not facts["strict_aligned_decreasing"]):
+        return None
+    pair = solve_pair_tail(case.rho1, case.alpha1, case.rho2, shot.alpha, first.z, case.tau, settings)
+    values = _slope_metrics(case, shot.alpha, pair.z_base, pair.z_other, pair.utility_difference)
+    if not _usable(values):
+        return None
+    return {"case": case._asdict(), "alpha2": shot.alpha.tolist(), **facts,
+            **{key: float(val) if np.isfinite(val) else None for key, val in values.items()},
+            "negative_resolved": bool(_negative(values))}
+
+
+def _search_pocket(anchor, tau, *, seed, horizon, generations, population, require_aligned):
+    r, s = anchor.rho1, anchor.rho2
+    a0, a1 = anchor.alpha1
+    x = anchor.u0
+    if a0 > 0.:
+        a0, a1, x = a1, a0, x[::-1]
+    center = np.r_[np.log([r, s - r, -a0, a1]), logit(x), np.log(np.clip(tau, .002, horizon))]
+    width = np.array([.68, .95, .69, .69, .85, .85, 1.4])
+    lo = np.maximum(center - width, np.r_[np.log([.001, .001, .002, .002]), logit([1e-5, 1e-5]), np.log(.001)])
+    hi = np.minimum(center + width, np.r_[np.log([200., 600., 50., 50.]), logit([1 - 1e-5] * 2), np.log(horizon)])
+    if np.any(lo >= hi):
+        raise ValueError("DE seed does not overlap the parameter box")
+    best, stats = None, Counter()
+
+    def objective(point):
+        nonlocal best
+        stats["evaluated"] += 1
+        try:
+            row = _de_pocket(_de_case(point), require_aligned=require_aligned)
+        except NUMERICAL_FAILURES:
+            stats["failed_fit_or_solver"] += 1
+            return 3.
+        if row is None:
+            stats["screened"] += 1
+            return 2.
+        stats["accepted"] += 1
+        stats["negative_resolved"] += row["negative_resolved"]
+        if best is None or row["relative_Q"] < best["relative_Q"]:
+            best = row
+        return row["relative_Q"]
+
+    differential_evolution(objective, list(zip(lo, hi)), maxiter=generations, popsize=population,
+                           seed=seed, x0=np.clip(center, lo, hi), polish=False, workers=1)
+    return best, stats
+
+
+def _regime_campaign(args, emit):
+    counts = Counter()
+    lowest, returns, pockets = [], [], []
+
+    def collect(row):
+        if "screened" in row:
+            counts["newly_screened"] += 1
+            return
+        counts["accepted_mixed_same_sign"] += 1
+        counts["aligned_subset"] += row["strict_aligned_decreasing"]
+        counts["both_interior_subset"] += row["both_interior_regime"]
+        counts["negative_Q_cases"] += row["negative_Q_samples"] > 0
+        pocket = row["Q_minimum"]
+        if pocket is not None:
+            lowest.append((pocket["relative_Q"], row))
+            if row["negative_Q_samples"] > 0:
+                pockets.append((pocket["relative_Q"], AttackCase(**row["case"]), pocket))
+        for event in row["events"]:
+            if event["resolved"]:
+                counts[event["direction"]] += 1
+                if event["direction"] == "up":
+                    counts["J_u_nonnegative"] += event["J_u"] >= 0.
+                    counts["J_v_nonnegative"] += event["J_v"] >= 0.
+                    counts["both_J_nonnegative"] += min(event["J_u"], event["J_v"]) >= 0.
+                    returns.append((event["relative_larger_J"], AttackCase(**row["case"]), event))
+
+    for case in _regime_inputs(args.regime_input, counts):
+        try:
+            row = _scout(case, args.horizon, args.samples, regime=True, require_aligned=args.require_aligned)
+        except NUMERICAL_FAILURES as error:
+            counts["refit_or_solver_failed"] += 1
+            emit({"stage": "regime-error", "case": case._asdict(), "error": str(error)})
+            continue
+        collect(row)
+        emit({"stage": "regime-scout", **row})
+
+    if args.de_generations:
+        anchors = [(C7B, 1.)]
+        for _, candidate in sorted(lowest, key=lambda item: item[0]):
+            case = AttackCase(**candidate["case"])
+            if case.u0 != C7B.u0:
+                anchors.append((case, candidate["Q_minimum"]["tau"]))
+            if len(anchors) >= args.de_seeds:
+                break
+        for index, (case, tau) in enumerate(anchors[:args.de_seeds]):
+            try:
+                best, stats = _search_pocket(case, tau, seed=args.seed + index, horizon=args.horizon,
+                                             generations=args.de_generations, population=args.de_popsize,
+                                             require_aligned=args.require_aligned)
+            except NUMERICAL_FAILURES as error:
+                emit({"stage": "regime-de-error", "anchor": case.name, "error": str(error)})
+                continue
+            counts.update({f"de_{key}": value for key, value in stats.items()})
+            emit({"stage": "regime-de", "anchor": case.name, "counts": dict(stats), "best": best})
+            if best is not None and best["negative_resolved"]:
+                candidate = AttackCase(**best["case"])
+                pockets.append((best["relative_Q"], candidate, {"tau": candidate.tau}))
+                try:
+                    row = _scout(candidate, args.horizon, args.samples, regime=True, require_aligned=args.require_aligned)
+                except NUMERICAL_FAILURES as error:
+                    emit({"stage": "regime-de-trace-error", "case": candidate._asdict(), "error": str(error)})
+                else:
+                    collect(row)
+                    emit({"stage": "regime-de-trace", **row})
+
+    for _, case, pocket in sorted(pockets, key=lambda item: item[0])[:max(1, args.replay)]:
+        replay = _replay_q_sample(case, pocket["tau"])
+        counts["verified_negative_pockets"] += all(row["negative_resolved"] and row["strict_same_sign"] for row in replay)
+        emit({"stage": "regime-negative-replay", "case": case._asdict(), "results": replay})
+    for _, case, event in sorted(returns, reverse=True, key=lambda item: item[0])[:args.replay]:
+        emit({"stage": "regime-upward-replay", "case": case._asdict(), "results": _replay(case, event)})
+    emit({"stage": "regime-summary", "counts": dict(counts),
+          "lowest_stored_relative_Q": min((item[0] for item in lowest), default=None),
+          "max_upward_relative_J": max((item[0] for item in returns), default=None)})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--stored", help="work/continuation-round1.jsonl or compatible continuation artifact")
     modes.add_argument("--broad", action="store_true", help="independent C7b, C8 and mixed-rank families")
+    modes.add_argument("--regime-input", help="stored Regime A matched-design JSONL")
     modes.add_argument("--case", help="JSON AttackCase to refit from its original initial state")
     parser.add_argument("--bracket", nargs=2, type=float, metavar=("LOW", "HIGH"), help="elapsed Q-root bracket for --case")
     parser.add_argument("--count", type=int, default=60, help="new seeds per broad family")
@@ -179,10 +411,21 @@ def main():
     parser.add_argument("--samples", type=int, default=96)
     parser.add_argument("--family", choices=("c7b", "c8", "mixed-rank"))
     parser.add_argument("--replay", type=int, default=3, help="maximum number of broad finalists to refit")
+    parser.add_argument("--de-generations", type=int, default=0, help="run targeted DE in --regime-input mode")
+    parser.add_argument("--de-seeds", type=int, default=3)
+    parser.add_argument("--de-popsize", type=int, default=4)
+    parser.add_argument("--require-aligned", action="store_true", help="also enforce normalized decreasing scan-2 velocities")
     args = parser.parse_args()
 
     def emit(row):
         print(json.dumps(row, allow_nan=False), flush=True)
+
+    if args.regime_input:
+        if not (args.samples >= 12 and .002 <= args.horizon <= 1000 and args.de_generations >= 0
+                and args.de_popsize >= 2 and args.de_seeds >= 1 and args.replay >= 0):
+            parser.error("invalid Regime A sampling or DE budget")
+        _regime_campaign(args, emit)
+        return
 
     if args.case:
         if not args.bracket:

@@ -73,12 +73,15 @@ def main():
     parser.add_argument('--count',type=int,default=0)
     parser.add_argument('--blocks',type=int,default=3)
     parser.add_argument('--seed',type=int,default=20261128)
+    parser.add_argument('--ordered',action='store_true',help='require both prescribed coordinates to increase across blocks')
     args=parser.parse_args()
     if args.count < 0 or not 2 <= args.blocks <= 12:
         parser.error('choose a nonnegative count and 2 to 12 blocks')
     if args.count==0:
         cases={'suggested sequence':[(2*coefficients((.85,.03)),.12),(2*coefficients((.02,.019)),1.08)],
-               'general positive system':[(np.array([.5,25.,.03,24.]),.16),(np.array([2.,.002,.1,.08]),9.3)]}
+               'general positive system':[(np.array([.5,25.,.03,24.]),.16),(np.array([2.,.002,.1,.08]),9.3)],
+               'increasing prescribed states':[(coefficients(x),t) for x,t in
+                                              zip(((.6,.0001),(.95,.05),(.999,.8)),(.001,.005,.7))]}
         for name,blocks in cases.items():
             emit(dict(case=name, checks=replay(blocks)))
         return
@@ -88,6 +91,8 @@ def main():
     for start in range(0,args.count,1000):
         n=min(1000,args.count-start)
         states=[1/(1+np.exp(-rng.uniform(-11.45,11.45,(n,2)))) for _ in range(args.blocks)]
+        if args.ordered:
+            states=list(np.sort(states,axis=0))
         durations=[10**rng.uniform(-3.,1.4,n) for _ in states]
         result=operator([(coefficients(x),t) for x,t in zip(states,durations)])
         norms=np.max(np.sum(abs(result),axis=-1),axis=-1)
@@ -96,7 +101,7 @@ def main():
         if best is None or norms[j]>best['norm']:
             best=dict(norm=norms[j],states=[x[j] for x in states],durations=[t[j] for t in durations],matrix=result[j])
     checks=replay([(coefficients(x),t) for x,t in zip(best['states'],best['durations'])])
-    emit(dict(prescribed_state_sequences=args.count, blocks=args.blocks, seed=args.seed, excess=n_excess,
+    emit(dict(prescribed_state_sequences=args.count, blocks=args.blocks, ordered=args.ordered, seed=args.seed, excess=n_excess,
               best=best, checks=checks))
 
 

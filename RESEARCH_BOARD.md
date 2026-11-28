@@ -551,3 +551,23 @@ python scripts/falsify_k2_secant_operator.py --case '{"name":"collapse","rho1":2
 python scripts/falsify_k2_chord_switch.py --count 128 --blocks 3
 python scripts/falsify_k2_kernel_deficit.py --only near
 ```
+
+### 2026-11-28 — Independent slope search, collapsing paths, and an earlier-scan search
+
+The independent work-slope search tried 182 additional pairs seeded from the two geometric/mean-return families and a mixed-growth, rank-reversing family. There were 143 accepted scan-2 fits. None gave a resolved upward $Q$ return by elapsed time 24, so this run supplies no additional exact-slope sign observations. In the 244-pair Regime A geometry run, none of the 63 upward $g_1$ crossings crossed back down by the sampled horizon of 36. Ten further tuned pairs had upward crossings without a downward return through 24.
+
+A separate long-time control establishes the event ordering when both paths descend through $u_0+u_1=1$ towards stable interior equilibria. For $(\rho_1,\rho_2)=(0.225,0.55)$, $\alpha_1=(0.13447062500000007,-0.3121038839848676)$, $u(0)=(0.6667415852077839,0.4076283183085584)$ and $\alpha_2\simeq(0.497428607150653,-0.655231940055553)$, the shared scan-2 state is $(0.64,0.39)$. Elapsed anti-diagonal crossing times were $0.705911033835$ and $0.766993283643$. The upward $g_1$ crossing followed at $0.789065273333$ with $\Delta z_0=+0.0111416856143$, $M_u=+1.51901622685\,10^{-5}$ and $M_v=+1.23755691719\,10^{-5}$. Independent unreset DOP853/Radau runs found no downward re-cross through 720.
+
+The pure chord-operator and realized-speed tests also passed 1,500 off-diagonal collapse paths, 600 paths chosen to cross both diagonals, and 1,817 accepted paths from 2,300 free-parameter designs. Prescribing both coordinates to increase across blocks still allows a counterexample to the *relaxed* operator claim. At $\rho=1$, take $(0.6,0.0001)$ for 0.001, $(0.95,0.05)$ for 0.005, then $(0.999,0.8)$ for 0.7. The operator norm is $1.04058775481018$ (DOP853), $1.04058775481023$ (Radau) and $1.04058775481024$ (block exponentiation). Both coordinates increase and the node ordering stays fixed across the prescribed states.
+
+For a genuine finite collapse match, fix $\rho_2=2$, $\alpha_2=(-40,-40)$, $u(0)=(0.95,0.0001)$ and shoot backwards in the **rate parameter** to $\rho_1=1.2$. The fitted $\alpha_1=(-40.37680033272255,-39.89634733321173)$. Both solvers give $\|P U^{-1}\|_\infty=0.99999999999998$ on the early velocity window $[0.6,1]$ and $\|P U^{-1}M_1\|_\infty=0.98596747576052$ including the first-interval forcing response. The realized relative speed margin is $+0.0208401256508$ under both solvers.
+
+**Earlier-scan search for C0.** Anchoring the middle and last scans first and integrating both original physical IVPs backwards avoids forward saturation. With $(\rho_1,\rho_2)=(0.053849732830049755,0.058423724625059154)$, $\alpha_1=(-2.5659582386881064,-4.161374245986693)$, $\alpha_2=(-2.5527977398672257,-4.184585198093787)$ and the common middle state $(0.9175446080465675,0.6233820149016777)$, the first coordinates agree at backwards elapsed time $0.570070742043$. The other occupancy gap is $+0.0005617382383$. Taking the base predecessor as a common initial state, rescaling its first interval to one, and refitting the middle state yields a final logit gap $(+0.00126507947,+0.01588644518)$ in both integrators. Across 46 resolved continuations of this crossing the other occupancy gap remained positive, with smallest $+0.000179453386$.
+
+```sh
+python scripts/falsify_k2_work_slope.py --broad --count 60 --seed 20261128 --horizon 24 --samples 96
+python scripts/falsify_k2_regime_a.py --tune-pocket --horizon 24 --samples 180
+python scripts/falsify_k2_secant_operator.py --case '{"name":"high","rho1":2,"rho2":2.001,"alpha1":[-40,-40],"u0":[0.95,0.0001],"tau":1}' --fit-rho 1.2
+python scripts/falsify_k2_chord_switch.py
+python scripts/falsify_k2_predecessor.py --only backward-0003 --random-count 4 --continue-count 2
+```
