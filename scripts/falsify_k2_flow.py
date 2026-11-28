@@ -24,6 +24,7 @@ class SolverSettings:
     method: str = "auto"
     max_step: float = np.inf
     max_rhs_evaluations: int = 100_000
+    first_step: float | None = None
 
 
 DEFAULT_SETTINGS = SolverSettings()
@@ -215,6 +216,7 @@ def _integrate(rhs, y0, duration, rho, alpha, settings, dense_output, jacobian=N
                 atol=settings.atol,
                 dense_output=dense_output,
                 max_step=settings.max_step,
+                first_step=None if settings.first_step is None else min(duration,settings.first_step),
                 **options,
             )
         except (ArithmeticError, NumericalError, ValueError) as error:

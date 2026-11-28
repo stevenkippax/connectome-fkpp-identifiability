@@ -109,7 +109,8 @@ def run(case, settings, order):
         raise NumericalError("ill-conditioned early average")
     fitted = np.linalg.solve(U, m1)
     finite = m2 - C @ P @ fitted
-    jump = EYE - P @ fitted
+    speed_operator = P @ fitted
+    jump = EYE - speed_operator
     delta = k * shot.alpha - np.asarray(case.alpha1)
     gap = post_v.z - post_u.z
     jump_actual = shot.alpha - np.asarray(case.alpha1) - (s-r)*f_and_jacobian(pre_u.z)[0]
@@ -126,6 +127,7 @@ def run(case, settings, order):
     row = dict(case=case._asdict(), alpha2=shot.alpha, method=settings.method, quadrature_order=order,
                speed=speed, heterogeneity=heterogeneity, delta=delta, finite=finite, jump=jump,
                finite_det=np.linalg.det(finite), jump_det=np.linalg.det(jump),
+               speed_operator_inf=float(np.linalg.norm(speed_operator,ord=np.inf)),
                finite_singular_values=np.linalg.svd(finite, compute_uv=False),
                jump_singular_values=np.linalg.svd(jump, compute_uv=False),
                forward_block_det=np.linalg.det(block), U_det=np.linalg.det(U),

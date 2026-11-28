@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from dataclasses import replace
 
 import numpy as np
 from scipy.integrate import solve_ivp
@@ -68,23 +69,26 @@ def collapse_cases(rng, count):
         yield AttackCase(f"collapse-{index}",r*width,r*width+.001,tuple(a*width),tuple(x),1.), None
 
 
-def diagnostic(case, control, tie=None):
+def diagnostic(case, control, tie=None, duration=1.):
     r, a = case.rho1, np.asarray(case.alpha1)
     start = logit(case.u0)
     if (np.linalg.norm(initial_velocity(r,a,start)) < 1e-8 or
             abs(case.u0[0]-case.u0[1])+abs(a[0]-a[1]) < 1e-8):
         raise NumericalError("excluded initial data")
-    path = solve_flow(r, a, start, 1., control, dense_output=True)
     initial = a-r*f(start)
+    if max(abs(initial)) > 500:
+        # A trial logit step can overflow on an extreme wall before its error is estimated.
+        control = replace(control,first_step=min(duration,.01/max(abs(initial))))
+    path = solve_flow(r, a, start, duration, control, dense_output=True)
     terminal = a-r*path.f
-    chord = path.z-start
+    chord = (path.z-start)/duration
     if np.max(abs(terminal)) < 1e-8:
         raise NumericalError("terminal speed below resolution")
-    end, average = velocity_window(path, 0., 1., r, control)
+    end, average = velocity_window(path, 0., duration, r, control)
     if np.linalg.cond(average) > 1e9:
         raise NumericalError("ill-conditioned average velocity propagator")
     operator = np.linalg.solve(average.T,end.T).T
-    return dict(case=case._asdict(), method=control.method, tie_time=tie,
+    return dict(case=case._asdict(), method=control.method, width=duration, tie_time=tie,
                 dominant_switched=bool(np.argmax(abs(initial)) != np.argmax(abs(terminal))),
                 opposed=bool(np.prod(initial)<0), initial_velocity=initial, terminal_velocity=terminal,
                 chord=chord, secant_margin=np.max(abs(chord))-np.max(abs(terminal)),
@@ -98,12 +102,15 @@ def main():
     p.add_argument("--count", type=int, default=1500)
     p.add_argument("--seed", type=int, default=20261130)
     p.add_argument("--design", choices=("tie", "free", "cross", "collapse"), default="tie")
+    p.add_argument("--duration",type=float,default=1.,help="width of the single-flow replay window")
     p.add_argument("--case", help="reintegrate a forward initial-value case independently with both solvers")
     args = p.parse_args()
+    if not 0 < args.duration <= 1000 or (args.duration != 1 and not args.case):
+        p.error("a custom positive window width requires a selected case")
     if args.case:
         case = AttackCase(**json.loads(args.case))
         for control in (SolverSettings(1e-12,1e-14,"DOP853"),SolverSettings(1e-13,1e-15,"Radau")):
-            emit(diagnostic(case, control))
+            emit(diagnostic(case, control,duration=args.duration))
         return
     rng = np.random.default_rng(args.seed)
     counts = dict(attempts=args.count, accepted=0, switched=0, opposed=0, operator_over_one=0,

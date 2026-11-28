@@ -50,7 +50,7 @@ def _logit_coordinates(state):
 
 def trajectory(rho, rates, initial, duration, settings):
     A, b = rates
-    state_scale = max(1e-90, abs(initial[1]), abs(b))
+    state_scale = min(1., max(1e-90, abs(initial[1]), abs(b)))
 
     def rhs(_t, state):
         m, d = state
@@ -83,7 +83,7 @@ def generator(logit_mean, logit_contrast, weight=None):
 def _integrate(rhs, initial, duration, limit, settings, copies=1):
     if duration == 0.:
         return np.asarray(initial)
-    atol = np.tile(settings.atol*np.r_[np.ones(4), np.full(2, max(1e-280, limit))], copies)
+    atol = np.tile(settings.atol*np.r_[np.ones(4), np.full(2, min(1., max(1e-280, limit)))], copies)
     sol = solve_ivp(rhs, (0., duration), initial, method=settings.method,
                     rtol=settings.rtol, atol=atol)
     if not sol.success:
