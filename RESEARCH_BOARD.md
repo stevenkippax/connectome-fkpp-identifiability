@@ -1194,3 +1194,24 @@ Each twin return and the known-time replays were separately refitted with 32- an
 python -B scripts/falsify_k2_clock_precision.py --uniform-family reference --uniform-gaps .2 .08 .02 .005 --digits 32 48
 python -B scripts/falsify_k2_clock_precision.py --uniform-family late --uniform-gaps .2 .08 .02 .005 --digits 32 48
 ```
+
+### 2026-11-28 — Continuing the calibrated third clock across two spatial returns
+
+**Numerical PASS for exclusion of a third known-time match on these continuations.** At three consecutive common states define $C=T_{v2}/T_{v1}-T_{u2}/T_{u1}$ and the calibrated diffusion gap $K=s T_{v1}-r T_{u1}$. A zero of $C$ with $K\ne0$ would give three known-time matches after rescaling each entire vector field. The first search followed 660 two-return pairs, 551 of which passed the additional separation and speed filters. None reversed the sign of $C$ after putting the calibrated diffusion rates in increasing order. An independent 156-design search included 56 mixed or turning starts. Its three resolved double returns all came from decreasing pairs.
+
+On the late-return family a connected variation of the rival growth gave $C=+0.000435806521450$ / $+0.000435806670316$, $K=1.09141$, and a distance of $0.08028$ between the two return states. Farther along the same branch both ODE methods resolved $C=+0.00007529597$ / $+0.00007529638$ with $K=1.12883$. The numerical time interval still bounded $C$ below by $0.00002319$. The two crossings then coalesced. The maximum interior phase gap went from $+4.83\,10^{-9}$ to $-1.85\,10^{-9}$ between rival growth offsets $-0.0175$ and $-0.0177$, while both endpoint gaps stayed negative. The data therefore distinguish the loss of two spatial crossings from the clock equality sought.
+
+A different branch approached within $3.49\,10^{-8}$ of the rival's stable interior equilibrium, with terminal rival speed $7.04\,10^{-8}$. Use calibrated $(r,s)=(0.192092803595459,0.371897966229013)$, $x(0)=(0.8025464444125244,0.9863109431889602)$, $\alpha_1=(-3.170783665746748,0.388145459832034)$ and $\alpha_2=(-3.580195425344447,2.3423052407531704)$. Its two normalized third times were $1.533894023$ and $8.527118925$ in DOP853, and $1.533894023$ and $8.527118484$ in Radau. Approaching that equilibrium increased the timing mismatch. The exact chart and continuation below regenerate the closer coalescing branch with both tolerances.
+
+```sh
+python -B scripts/falsify_k2_clock_ratio_continuation.py --case '{"parameters":[-6.406047506014546,0.000755902440749523,-1.980076880483746,0.00018573641745867064,3.4151533365939577,0.10003210803129292],"clocks":[[0.4842080059740879,1.569488490398909],[0.5425876005593476,1.7595245006308116]]}' --vector 0 0 -1 0 0 0 --span .026 --steps 13
+python -B scripts/falsify_k2_clock_ratio_continuation.py --steps 0 --discover 156 --mixed-discovery --samples 104
+```
+
+### 2026-11-28 — A mean-diffusion check on the clock ratio
+
+Let $P_j$ denote the time-average of $\bar f=(f_0+f_1)/2$ from the common start to the first return minus its time-average to the second return on trajectory $j$. With $m=(z_0+z_1)/2$ and $\Delta m_2$ its change from the start to the second return, the independently integrated mean flux satisfied
+$$sT_{v1}P_v-rT_{u1}P_u = \Delta m_2\left(\frac{T_{v1}}{T_{v2}}-\frac{T_{u1}}{T_{u2}}\right).$$
+The largest defect on the original references and independently replayed finalists was $1.29\,10^{-11}$. Positive $P_u,P_v$ occurred on all 149 resolved two-return scouts in 314 proposals, including five with $x_0+x_1<1$ throughout. A separately targeted loop stayed above $x_0+x_1=1$ by at least $0.02382956$ through both returns. Its weighted mean-flux difference was $+0.001410372$.
+
+**FALSIFIED for $P_v\ge P_u$ or positive weighted difference based only on raw $r<s$.** Use $(r,s)=(1.0673604510800239,1.5121277635917487)$, $x=(0.8022926807704096,0.9868087149078862)$, $\alpha_u=(-8.5178055813927,6.70263966779112)$ and $\alpha_v=(-16.363544564865503,6.89782732378577)$. Both solvers reproduced the two returns at elapsed pairs $(0.44718263543,0.21012251365)$ and $(1.19927206271,0.32054762467)$. They gave $P_v-P_u=-1.329262979$ and $sT_{v1}P_v-rT_{u1}P_u=-0.849940679$. Here $rT_{u1}>sT_{v1}$. Imposing time 1 at the first return reverses the diffusion ordering, so this example leaves the canonically ordered three-scan test open. Reproduce with `python -B scripts/falsify_k2_mean_diffusion_clock.py --case '{"name":"fast-reversed","rates":[1.0673604510800239,1.5121277635917487],"growth":[[-8.5178055813927,6.70263966779112],[-16.363544564865503,6.89782732378577]],"start":[0.8022926807704096,0.9868087149078862],"clock_seeds":[[0.44718263543,0.21012251365],[1.19927206271,0.32054762467]]}'`.
