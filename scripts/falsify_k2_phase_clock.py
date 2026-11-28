@@ -10,6 +10,7 @@ from scipy.optimize import brentq, least_squares
 
 from falsify_k2_async_intersections import _cross
 from falsify_k2_flow import NumericalError, logit, sigmoid
+from falsify_k2_regime_a import UPWARD_POCKET
 from falsify_k2_two_rho import native
 from falsify_k2_work_slope import SETTINGS
 
@@ -33,6 +34,11 @@ SEED = Intrinsic(RATES, (BASE, OTHER), START)
 # Store the original Radau scan-2 shots at full precision. Only the seed is fitted.
 FAMILIES = {
     "c7b": (SEED, CROSSINGS),
+    "upward-pocket": (
+        Intrinsic((UPWARD_POCKET.rho1, UPWARD_POCKET.rho2),
+                  (UPWARD_POCKET.alpha1, (-1.9671955262176781, 5.2358362775516225)), UPWARD_POCKET.u0),
+        ((1., 1.), (2.61195647784, 3.66604968934)),
+    ),
     "mixed035": (
         Intrinsic((.035, .13), ((.65, -.9), (.5581328999186598, -.8131953810390645)), (.28, .69)),
         ((1., 1.), (3.17842628821, 5.08906619645)),

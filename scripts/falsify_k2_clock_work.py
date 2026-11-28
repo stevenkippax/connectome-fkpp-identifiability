@@ -12,12 +12,13 @@ from falsify_k2_cases import AttackCase
 from falsify_k2_clock_lag import _inverse_chart
 from falsify_k2_flow import f, f_and_jacobian, logit, sigmoid, sigmoid_difference, sigmoid_prime
 from falsify_k2_level_continuation import _sign_brackets
-from falsify_k2_regime_a import _curves, _normalize
+from falsify_k2_regime_a import UPWARD_POCKET, _curves, _normalize
 from falsify_k2_work_slope import C7B, SETTINGS
 
 
 CASES = {
     "c7b": C7B._replace(tau=2.5),
+    "upward-pocket": UPWARD_POCKET._replace(tau=4.),
     "ratio1000": AttackCase("directed-return-1000", .001, 1.,
                              (-.004673303518220132, .0012901478313133482),
                              (.30837509244712935, .8072339605974098), 1.5),
@@ -73,10 +74,15 @@ def diagnose(case, settings, samples):
     fractions = np.unique(np.r_[0., edge, np.linspace(0., 1., samples), 1-edge, 1.])
     audit_grid = x_top - (x_top - x_end) * fractions
     phase_values = np.array([phase_gap(x) for x in audit_grid])
-    audit = _ranges_and_roots(audit_grid, phase_values, phase_gap, 1e-12)
-    if not audit["roots"]:
-        raise ValueError("no sign-resolved geometric intersection in the common-coordinate audit")
-    event = audit["roots"][0]
+    scan_u, scan_v = curves(0.)[:2]
+    phase_floor = max(1e-12, 4 * float(np.max(np.abs(sigmoid_difference(scan_v, scan_u)))))
+    audit = _ranges_and_roots(audit_grid, phase_values, phase_gap, phase_floor)
+    # Independent original IVPs carry the scan-2 shooting error into this graph.
+    # A sign reversal within that neighborhood can reproduce the common scan itself.
+    postscan = [hit for hit in audit["roots"] if min(phase(hit["x1"])[:2]) >= .001]
+    if not postscan:
+        raise ValueError("no resolved geometric return beyond the first 0.001 on both clocks")
+    event = postscan[0]
     x_return = event["x1"]
     tu, tv, zu0, zv0, y = phase(x_return)
     top_u, top_v, top_zu0, top_zv0, _ = phase(x_top)
@@ -138,6 +144,7 @@ def diagnose(case, settings, samples):
         "return_W_A_u_and_v": [fields(x_return)[key] for key in ("W_A_u", "W_A_v")],
         "phase_derivative_at_scan_and_return": [fields(x)["phase_derivative"] for x in (x_top, x_return)],
         "phase_audit": audit, "phase_audit_points": len(audit_grid),
+        "roots_before_search_window": len(audit["roots"]) - len(postscan),
         "common_x1_interval": [x_end, x_top], "first_return": event,
         "return_state": [float(sigmoid((zu0+zv0)/2)), x_return],
         "return_y": y, "time_u": tu, "time_v": tv, "clock_lag": tv-tu, "top_lag": top_lag,

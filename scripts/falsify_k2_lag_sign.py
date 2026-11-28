@@ -3,14 +3,17 @@
 import argparse
 from collections import Counter
 import json
+from pathlib import Path
 
 import numpy as np
-from scipy.optimize import brentq
+from scipy.optimize import brentq, minimize_scalar
 
 from falsify_k2_async_intersections import _solver_agreement, _trajectory_callbacks, _verify, find_async_intersections
 from falsify_k2_cases import AttackCase
 from falsify_k2_clock_lag import _inverse_chart
-from falsify_k2_flow import NumericalError, SolverSettings, f, initial_velocity, logit, sigmoid, sigmoid_difference, solve_flow
+from falsify_k2_flow import (
+    NumericalError, SolverSettings, f, initial_velocity, logit, sigmoid, sigmoid_difference, sigmoid_prime, solve_flow,
+)
 from falsify_k2_ratio_clock import REFERENCE, _fixed_scan2
 from falsify_k2_two_interval import shoot
 from falsify_k2_two_rho import emit
@@ -20,6 +23,7 @@ SETTINGS = (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15,
 STATE_ATOL = 1e-11
 ANGLE_FLOOR = 1e-6
 CLOCK_FLOOR = .001
+W_FLOOR = 1e-10
 FAILURES = (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError)
 SEEDS = (
     REFERENCE,
@@ -68,6 +72,36 @@ def designs(seed, count):
             continue
 
 
+def _geometry_cases(path, horizon, counts):
+    candidates = []
+    seen = set()
+    with Path(path).open() as records:
+        for line in records:
+            row = json.loads(line)
+            if row.get("kind") != "case":
+                continue
+            counts["geometry_records"] += 1
+            if "normalized_case" not in row:
+                continue
+            delta = row["delta"]
+            u, v = row["scan2_logit_velocity_u"], row["scan2_logit_velocity_v"]
+            if not (delta[0] - delta[1] > 1e-9 and delta[1] > 1e-9 and max(*u, *v) < -1e-9):
+                continue
+            counts["geometry_aligned"] += 1
+            if delta[1] * u[0] - delta[0] * u[1] <= W_FLOOR:
+                continue
+            counts["geometry_positive_departure"] += 1
+            case = AttackCase(**row["case"])
+            key = (case.rho1, case.rho2, tuple(case.alpha1), tuple(case.u0))
+            if key in seen:
+                continue
+            seen.add(key)
+            upward = min((event["tau"] for event in row.get("upward_events", [])), default=None)
+            counts["geometry_with_g_small_upward"] += upward is not None
+            candidates.append((case._replace(tau=horizon), upward))
+    return sorted(candidates, key=lambda item: float("inf") if item[1] is None else item[1])
+
+
 def _original_paths(case, settings, control):
     match, shot, _, _ = shoot(case, settings, False)
     raw_a, raw_b = np.asarray(case.alpha1), shot.alpha
@@ -108,7 +142,34 @@ def _original_paths(case, settings, control):
     return (*paths, *velocities), meta
 
 
-def _first_return(callbacks, info, horizon, samples):
+def _negative_w_controls(callbacks, info, horizon, samples):
+    time = np.unique(np.r_[np.geomspace(CLOCK_FLOOR, horizon, samples), np.linspace(CLOCK_FLOOR, horizon, samples)])
+    a = np.asarray(info["normalized_alpha1"])[:, None]
+    b = np.asarray(info["normalized_alpha2"])[:, None]
+    r, s = info["case"]["rho1"], info["case"]["rho2"]
+    delta = info["delta"]
+    checks = []
+    for path, rate, rho in zip(callbacks[:2], (a, b), (r, s)):
+        z = path(time)
+        diffusion = np.column_stack([f(column) for column in z.T])
+        base = a - r * diffusion
+        w = delta[1] * base[0] - delta[0] * base[1]
+        physical_velocity = sigmoid_prime(z) * (rate - rho * diffusion)
+        wall = np.min(sigmoid(-abs(z)), axis=0)
+        eligible = np.flatnonzero((wall > 1e-7) & (np.max(physical_velocity, axis=0) < -1e-9))
+        negative = eligible[w[eligible] < -W_FLOOR]
+
+        def point(i):
+            return {"tau": float(time[i]), "W_A": float(w[i]), "state": sigmoid(z[:, i]).tolist(),
+                    "wall_margin": float(wall[i]), "physical_velocity": physical_velocity[:, i].tolist()}
+
+        checks.append({"eligible_samples": int(len(eligible)), "negative_samples": int(len(negative)),
+                       "first_negative": point(negative[0]) if len(negative) else None,
+                       "minimum": point(eligible[np.argmin(w[eligible])]) if len(eligible) else None})
+    return checks
+
+
+def _first_return(callbacks, info, horizon, samples, *, detailed=False):
     paths, physical, origins, gap, tangent = _trajectory_callbacks(*callbacks, logits=True)
     grid = np.unique(np.r_[0., np.linspace(0., horizon, samples), np.geomspace(1e-8, horizon, samples)])
     charts = [_inverse_chart(path, -1, grid, path(grid), 1) for path in paths]
@@ -131,8 +192,38 @@ def _first_return(callbacks, info, horizon, samples):
     signs = Counter()
     departure = np.sign(info["scan2_W_A"])
     exact_end = None
-    for position in low + (high - low) * fractions:
+    interior = []
+    local_minimum = first_negative = None
+
+    def guarded_point(position, val, tu, tv):
+        states = np.array([path(t) for path, t in zip(physical, (tu, tv))])
+        jac = tangent((tu, tv))
+        wall = float(np.min(np.minimum(states, 1 - states)))
+        speed = float(np.min(np.abs(jac)))
+        if (min(tu, tv) < CLOCK_FLOOR or wall <= 1e-7 or speed <= 1e-9
+                or np.max(np.r_[jac[:, 0], -jac[:, 1]]) >= -1e-9
+                or np.min(np.max(abs(states - origins), axis=1)) <= 32 * STATE_ATOL):
+            return None
+        return {"chart_coordinate": float(position), "fixed_node1": float(sigmoid(-position)),
+                "phase_gap": val, "t_u": float(tu), "t_v": float(tv),
+                "wall_margin": wall, "minimum_component_speed": speed}
+
+    for fraction in fractions:
+        position = low + (high - low) * fraction
         val, tu, tv = probe(position)
+        if detailed and .001 <= fraction <= .999:
+            point = guarded_point(position, val, tu, tv)
+            if point is not None:
+                interior.append(point)
+                if first_negative is None and signs["positive"] and val < -floor:
+                    first_negative = point
+                if local_minimum is None and len(interior) >= 3:
+                    left, middle, right = interior[-3:]
+                    if middle["phase_gap"] < min(left["phase_gap"], right["phase_gap"]) - floor:
+                        optimum = minimize_scalar(lambda x: probe(x)[0], method="bounded",
+                                                  bounds=(left["chart_coordinate"], right["chart_coordinate"]),
+                                                  options={"xatol": 1e-11})
+                        local_minimum = guarded_point(optimum.x, *probe(optimum.x))
         if min(tu, tv) <= 0. or abs(val) <= floor:
             continue
         sign = "positive" if val > 0. else "negative"
@@ -158,7 +249,7 @@ def _first_return(callbacks, info, horizon, samples):
                 decreasing = np.max(np.r_[fu, fv]) < -1e-9
                 departed = first[1] * departure > 0.
                 target = (info["strict_delta_order"] and info["scan2_independent_decreasing"]
-                          and decreasing and info["scan2_W_A"] > 1e-10 and departed
+                          and decreasing and info["scan2_W_A"] > W_FLOOR and departed
                           and prior[1] > 0. > val and phase_numerator > 0. and w_end < 0.
                           and min(event["elapsed_bounds_u"][0], event["elapsed_bounds_v"][0]) >= CLOCK_FLOOR)
                 event.update(exact_end, target=bool(target), return_velocity_u=fu.tolist(),
@@ -169,10 +260,13 @@ def _first_return(callbacks, info, horizon, samples):
                 exact_end = event
             break
         prior = (float(position), val)
+    details = {"guarded_interior_samples": len(interior), "first_local_phase_minimum": local_minimum,
+               "lowest_guarded_interior_phase": min(interior, key=lambda point: point["phase_gap"], default=None),
+               "first_guarded_negative_phase_after_positive": first_negative}
     return {"status": "first return" if exact_end and exact_end["verified"] else "no verified first return",
             "resolved_phase_samples": dict(signs), "first_resolved_phase": first,
             "opposite_endpoint_before_return": bool(first is not None and first[1] * departure < 0.),
-            "first_return": exact_end}
+            "first_return": exact_end, **(details if detailed else {})}
 
 
 def _lag_sign(event):
@@ -180,10 +274,18 @@ def _lag_sign(event):
     return "negative" if hi < 0. else "positive" if lo > 0. else "indeterminate"
 
 
-def evaluate(case, settings, samples, *, control=False):
+def evaluate(case, settings, samples, *, control=False, require_w_reversal=False):
     callbacks, info = _original_paths(case, settings, control)
     if info["scan2_decreasing"] and info["scan2_independent_decreasing"]:
-        return {**info, **_first_return(callbacks, info, case.tau, samples)}
+        if not require_w_reversal:
+            return {**info, **_first_return(callbacks, info, case.tau, samples)}
+        if not info["strict_delta_order"] or info["scan2_W_A"] <= W_FLOOR:
+            return {**info, "status": "refitted positive departure failed", "first_return": None}
+        checks = _negative_w_controls(callbacks, info, case.tau, samples)
+        if not all(row["negative_samples"] for row in checks):
+            return {**info, "status": "W_A reversal absent on at least one path", "W_A_controls": checks,
+                    "first_return": None}
+        return {**info, "W_A_controls": checks, **_first_return(callbacks, info, case.tau, samples, detailed=True)}
     if control:
         general = find_async_intersections(*callbacks, case.tau, samples=max(32, samples), state_atol=STATE_ATOL)
         first = next(iter(general["intersections"]), None)
@@ -193,11 +295,11 @@ def evaluate(case, settings, samples, *, control=False):
     return {**info, "status": "outside decreasing chart", "first_return": None}
 
 
-def _replay(case, samples, reference, control):
+def _replay(case, samples, reference, control, require_w_reversal):
     rows = []
     for settings in SETTINGS:
         try:
-            rows.append(evaluate(case, settings, samples, control=control))
+            rows.append(evaluate(case, settings, samples, control=control, require_w_reversal=require_w_reversal))
         except FAILURES as exc:
             rows.append({"method": settings.method, "error": str(exc)})
     events = [row.get("first_return") for row in rows]
@@ -216,46 +318,80 @@ def main():
     parser.add_argument("--samples", type=int, default=58)
     parser.add_argument("--verify", type=int, default=2)
     parser.add_argument("--case", action="append", default=[], help="explicit original AttackCase JSON")
+    parser.add_argument("--geometry", help="reuse fitted geometry JSONL as positive-departure seeds")
+    parser.add_argument("--geometry-horizon", type=float, default=100.)
+    parser.add_argument("--geometry-limit", type=int, help="limit selected positive-departure seeds for a focused run")
     args = parser.parse_args()
     if not (0 <= args.count <= 2048 and 24 <= args.samples <= 500 and 1 <= args.verify <= 20):
         parser.error("invalid search or replay budget")
+    if args.geometry and args.case:
+        parser.error("choose either geometry input or explicit cases")
+    if not CLOCK_FLOOR < args.geometry_horizon <= 1000 or (args.geometry_limit is not None and args.geometry_limit < 1):
+        parser.error("invalid geometry horizon or candidate limit")
 
-    def collect(case, control):
+    def collect(case, control, require_w_reversal=False, upward=None):
         counts["attempted"] += 1
         try:
-            row = evaluate(case, SETTINGS[0], args.samples, control=control)
+            row = evaluate(case, SETTINGS[0], args.samples, control=control, require_w_reversal=require_w_reversal)
         except FAILURES as exc:
             counts["solver_or_shot_failure"] += 1
             emit({"stage": "error", "case": case._asdict(), "error": str(exc)})
             return
         counts[row["status"]] += 1
         counts["aligned_and_W_A_positive"] += bool(row["strict_delta_order"] and row["scan2_decreasing"]
-                                                    and row["scan2_W_A"] > 1e-10)
+                                                    and row["scan2_W_A"] > W_FLOOR)
+        if require_w_reversal:
+            row["stored_g_small_upward_tau"] = upward
+            checks = row.get("W_A_controls")
+            if checks:
+                counts["geometry_W_controls_evaluated"] += 1
+                counts["geometry_W_negative_u"] += checks[0]["negative_samples"] > 0
+                counts["geometry_W_negative_v"] += checks[1]["negative_samples"] > 0
+                counts["geometry_W_negative_both"] += all(check["negative_samples"] for check in checks)
+                if all(check["minimum"] for check in checks):
+                    w_candidates.append((max(check["minimum"]["W_A"] for check in checks),
+                                         case, checks))
+            phase = row.get("lowest_guarded_interior_phase")
+            if phase:
+                phase_candidates.append((phase["phase_gap"], case, phase))
+                counts["geometry_with_guarded_phase"] += 1
+                counts["geometry_with_guarded_negative_phase"] += bool(row["first_guarded_negative_phase_after_positive"])
         event = row["first_return"]
         if event and event.get("verified"):
             subject = "target" if event["target"] else "outside_target"
             counts[f"{subject}_{_lag_sign(event)}"] += 1
-            finalists[subject].append((event["clock_lag"], case, event, control))
+            finalists[subject].append((event["clock_lag"], case, event, control, require_w_reversal))
         emit({"stage": "scout", **row})
 
     counts = Counter()
     finalists = {"target": [], "outside_target": []}
-    controls = [AttackCase(**json.loads(raw)) for raw in args.case] if args.case else SEEDS
-    for case in controls:
-        collect(case, True)
-    for case in (() if args.case else designs(args.seed, args.count)):
-        collect(case, False)
+    w_candidates, phase_candidates = [], []
+    if args.geometry:
+        geometry = _geometry_cases(args.geometry, args.geometry_horizon, counts)
+        counts["geometry_distinct_seeds"] = len(geometry)
+        for case, upward in geometry[:args.geometry_limit]:
+            collect(case, False, True, upward)
+    else:
+        controls = [AttackCase(**json.loads(raw)) for raw in args.case] if args.case else SEEDS
+        for case in controls:
+            collect(case, True)
+        for case in (() if args.case else designs(args.seed, args.count)):
+            collect(case, False)
     closest = {}
     for family, values in finalists.items():
         candidates = sorted(values, key=lambda item: item[0])
-        for _, case, event, control in candidates[:args.verify]:
-            replay = _replay(case, max(100, 2 * args.samples), event, control)
+        for _, case, event, control, require_w_reversal in candidates[:args.verify]:
+            replay = _replay(case, max(100, 2 * args.samples), event, control, require_w_reversal)
             emit({"stage": "replay", "family": family, "case": case._asdict(), "scout": event, **replay})
             if replay["agrees_with_scout"]:
                 counts[f"verified_{family}_{_lag_sign(event)}"] += 1
                 closest.setdefault(family, {"case": case._asdict(), "event": event})
-    emit({"stage": "summary", "seed": args.seed, "requested_variations": 0 if args.case else args.count,
-          "counts": dict(counts),
+    best_w = min(w_candidates, key=lambda item: item[0], default=None)
+    best_phase = min(phase_candidates, key=lambda item: item[0], default=None)
+    emit({"stage": "summary", "seed": args.seed, "requested_variations": 0 if args.case or args.geometry else args.count,
+          "counts": dict(counts), "geometry_horizon": args.geometry_horizon if args.geometry else None,
+          "smallest_pairwise_W_minimum": {"case": best_w[1]._asdict(), "checks": best_w[2]} if best_w else None,
+          "lowest_guarded_phase": {"case": best_phase[1]._asdict(), "phase": best_phase[2]} if best_phase else None,
           "closest_verified_lag_by_family": closest})
 
 
