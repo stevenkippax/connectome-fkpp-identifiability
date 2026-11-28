@@ -714,7 +714,7 @@ def restart_growth_bounds():
                       "M":max(w_new),"H":H})
 
 
-def frozen_barrier_diagnostic(case, settings, horizon=2.):
+def frozen_barrier_diagnostic(case, settings, horizon=2., *, fixed_time=False):
     """Compare the frozen-M barrier with the native time-dependent h derivative."""
     r, a, x0 = case.rho1, np.asarray(case.alpha1), np.asarray(case.u0)
     z0 = logit(x0)
@@ -776,6 +776,21 @@ def frozen_barrier_diagnostic(case, settings, horizon=2.):
                 "h_prime_identity_defect":max(abs(h_prime-(h/t)*(1.-h*D_prime))),
                 "max_column_defect":max(abs(np.r_[A-columns_direct,P-offdiag_direct]))}
 
+    def check_time(t, logit_replay):
+        w = r*logit_replay.f_at(t)-a
+        K = logit_replay.sensitivity_at(t)[:,1:]
+        h_native = np.linalg.solve(K/t,w)
+        h_native_prime = h_native/t-np.linalg.solve(K,h_native)
+        checked = score(t)
+        checked["h_logit_difference"] = checked["h"]-h_native
+        checked["h_prime_logit_difference"] = checked["h_prime"]-h_native_prime
+        return {"stage":"frozen-barrier-example","case":case._asdict(),"rho":r,"method":settings.method,
+                "rtol":settings.rtol,"atol":settings.atol,"M":M,**checked}
+
+    logit_replay = solve_flow(r,a,z0,horizon,settings,sensitivities=True,dense_output=True)
+    if fixed_time:
+        yield check_time(horizon,logit_replay)
+        return
     times = np.unique(np.r_[np.geomspace(.001,.07,31),np.linspace(.07,horizon,361)])
     scan = [score(t) for t in times]
     maxima = []
@@ -809,17 +824,8 @@ def frozen_barrier_diagnostic(case, settings, horizon=2.):
         examples += [.6832915977,.7136363636]
     if case.name == "horizon-rebound-.02":
         examples += [.8408044871,.8902692714]
-    logit_replay = solve_flow(r,a,z0,horizon,settings,sensitivities=True,dense_output=True)
     for t in examples:
-        w = r*logit_replay.f_at(t)-a
-        K = logit_replay.sensitivity_at(t)[:,1:]
-        h_native = np.linalg.solve(K/t,w)
-        h_native_prime = h_native/t-np.linalg.solve(K,h_native)
-        checked = score(t)
-        checked["h_logit_difference"] = checked["h"]-h_native
-        checked["h_prime_logit_difference"] = checked["h_prime"]-h_native_prime
-        yield {"stage":"frozen-barrier-example","case":case._asdict(),"rho":r,"method":settings.method,"rtol":settings.rtol,
-               "atol":settings.atol,"M":M,**checked}
+        yield check_time(t,logit_replay)
     yield {"stage":"frozen-barrier-summary","case":case._asdict(),"rho":r,"method":settings.method,
            "rtol":settings.rtol,"atol":settings.atol,"samples":len(scan),"sectors":maxima,
            "closest_after_point05":max(
@@ -827,6 +833,129 @@ def frozen_barrier_diagnostic(case, settings, horizon=2.):
                 for row in scan if row["t"]>=.05),key=lambda e:e["ratio"]),
            **{name:max(row[name] for row in scan)
               for name in ("D_identity_defect","h_prime_identity_defect","max_column_defect")}}
+
+
+def barrier_designs(seed, count):
+    rng = np.random.default_rng(seed)
+    labels = ("slow-upper", "slow-lower", "slow-interior", "variance-flip", "near-tie-wall", "near-tie-interior",
+              "double-upper", "opposite-wall")
+    for i in range(count):
+        sector = i%len(labels)
+        for _ in range(100):
+            if sector in (0,3,4):
+                x = np.array([1.-10**rng.uniform(-4.9,-1.4),rng.uniform(.52,.995)])
+            elif sector==1:
+                x = np.array([10**rng.uniform(-4.8,-1.1),rng.uniform(.13,.91)])
+            elif sector==6:
+                x = 1.-10**rng.uniform(-4.9,-2.1,2)
+            elif sector==7:
+                x = np.array([1.-10**rng.uniform(-2.2,-.9),10**rng.uniform(-2.2,-.9)])
+            else:
+                x = rng.uniform(.04,.96,2)
+            if rng.random()<.5:
+                x = x[::-1]
+            r = 10**rng.uniform(-2.,np.log10(2.))
+            fast = rng.uniform(.25,42.)
+            if sector<=2 or (sector>=6 and i%16<8):
+                slow = 10**rng.uniform(-5.,np.log10(2.))
+            elif sector==3:
+                slow = fast*rng.uniform(.08,1.)
+            else:
+                slow = fast*(1.-10**rng.uniform(-4.,-1.))
+            w = np.array([fast,slow])
+            if rng.random()<.5:
+                w = w[::-1]
+            a = r*f(logit(x))-w
+            if np.max(abs(a))<=50.:
+                yield AttackCase(f"barrier-{labels[sector]}-{i:03d}",r,r+.001,tuple(a),tuple(x),1.)
+                break
+
+
+def barrier_scout(case):
+    r,a,z = case.rho1,np.array(case.alpha1),logit(case.u0)
+    w0 = r*f(z)-a
+    if min(w0)<=0:
+        raise ValueError("nonpositive initial logit decline")
+    M = max(w0)
+    flow = solve_flow(r,a,z,1.,AUTO,sensitivities=True,dense_output=True)
+    t = np.unique(np.r_[np.geomspace(.001,.1,37),np.linspace(.1,1.,95)])
+    w = (r*flow.f_at(t)-a[:,None]).T
+    K = np.moveaxis(flow.sensitivity_at(t)[:,1:,:],-1,0)
+    positive_speeds = np.min(w,axis=1)>1e-10
+    w = w[positive_speeds]
+    K, t = K[positive_speeds],t[positive_speeds]
+    Q = K/w[:,:,None]
+    A = Q[:,[0,1],[0,1]]-Q[:,[1,0],[0,1]]
+    P = Q[:,[0,1],[1,0]]
+    resolved = np.min(A/np.max(Q,axis=1),axis=1)>1e-7
+    if not np.any(resolved):
+        raise NumericalError("unresolved scout column differences")
+    A,P,w,K,t = A[resolved],P[resolved],w[resolved],K[resolved],t[resolved]
+    h = np.linalg.solve(K/t[:,None,None],w[:,:,None])[:,:,0]
+    Gamma = (P/A[:,::-1])*(h[:,::-1]/(M*w[:,::-1])-1./w)-(1./w-1./M)
+    indices = np.argmax(h,axis=1)
+    events = [{"time":t[j],"i":int(i),"Gamma":Gamma[j,i],"h_over_M":h[j,i]/M,
+               "active_difference_over_M":(h[j,i]-h[j,1-i])/M,"other_speed_over_M":w[j,1-i]/M,
+               "active_speed_over_M":w[j,i]/M,"h":h[j],"w":w[j]}
+              for j,i in enumerate(indices)]
+    take = lambda eligible: max(eligible,key=lambda row:row["Gamma"],default=None)
+    initial_variance = sigmoid_prime(z)
+    path_variance = sigmoid_prime(flow.at(t))
+    initially_small = np.argmin(initial_variance)
+    variance_flip = (min(initial_variance)<.2*max(initial_variance)
+                     and np.any(path_variance[1-initially_small]<.2*path_variance[initially_small]))
+    slow_other = [e for e in events if e["other_speed_over_M"]<=.01 and e["active_speed_over_M"]>=.1]
+    return {"case":case._asdict(), "M":M, "initial_w":w0,"min_initial_w_over_M":min(w0)/M,
+            "mixed_alpha":bool(min(a)<0<max(a)), "samples":len(t),"max":take(events),
+            "oriented_variance_flip":bool(variance_flip),
+            "near_contact":take(e for e in events if e["h_over_M"]>=.9),
+            "interior_time":take(e for e in events if e["time"]>=.05),
+            "slow_other":take(slow_other),
+            "slow_other_interior":take(e for e in slow_other if e["time"]>=.05),
+            "positive":sum(e["Gamma"]>1e-8 for e in events)}
+
+
+def search_frozen_barrier(seed, count):
+    counts = Counter()
+    rows = []
+    for case in barrier_designs(seed,count):
+        counts["attempted"] += 1
+        try:
+            row = barrier_scout(case)
+        except FAILS as error:
+            counts[str(error)] += 1
+            continue
+        counts["accepted"] += 1
+        counts["positive active Gamma histories"] += bool(row["positive"])
+        counts["mixed alpha"] += row["mixed_alpha"]
+        counts["oriented variance flip"] += row["oriented_variance_flip"]
+        counts["initial min/max <= .01"] += row["min_initial_w_over_M"] <= .01
+        counts["initial min/max >= .9"] += row["min_initial_w_over_M"] >= .9
+        counts["histories with sampled slow other and fast active"] += row["slow_other"] is not None
+        counts["histories with slow other and fast active after .05"] += row["slow_other_interior"] is not None
+        counts["points"] += row["samples"]
+        rows.append(row)
+    emit({"stage":"barrier-scout-summary","seed":seed,"counts":dict(counts)})
+    finalists = {}
+    for key in ("max","near_contact","interior_time","slow_other","slow_other_interior"):
+        for row in sorted((row for row in rows if row[key]), key=lambda row:row[key]["Gamma"],reverse=True)[:2]:
+            event = row[key]
+            finalists.setdefault((row["case"]["name"],event["time"]),(row,event,[]))[2].append(key)
+    for row in rows:
+        if row["positive"]:
+            event = row["max"]
+            finalists.setdefault((row["case"]["name"],event["time"]),(row,event,[]))[2].append("positive")
+    for row,event,labels in finalists.values():
+        emit({"stage":"barrier-scout-finalist","scout":row,"at":event,"objectives":labels})
+        case = AttackCase(**row["case"])
+        for settings in SETTINGS:
+            try:
+                for checked in frozen_barrier_diagnostic(case,settings,event["time"],fixed_time=True):
+                    if checked.get("t")==event["time"]:
+                        emit({"stage":"barrier-scout-verified","scout_time":event["time"],**{k:v for k,v in checked.items()
+                              if k!="stage"}})
+            except FAILS as error:
+                emit({"stage":"barrier-scout-error","case":row["case"],"method":settings.method,"error":str(error)})
 
 
 def main():
@@ -842,6 +971,8 @@ def main():
     parser.add_argument("--growth-rows",action="store_true")
     parser.add_argument("--growth-restarts",action="store_true")
     parser.add_argument("--frozen-barrier",action="store_true")
+    parser.add_argument("--search-frozen-barrier",action="store_true")
+    parser.add_argument("--barrier-time",type=float,help="only replay this original time for --frozen-barrier --case")
     parser.add_argument("--growth-horizon",type=float,default=1.,choices=(1.,2.))
     parser.add_argument("--tie-control",action="store_true",
                         help="use r=.8 and alpha1[1]=0 with equal positive initial logit speeds")
@@ -867,13 +998,19 @@ def main():
     if not (0<=args.count<=3000 and 0<=args.ties<=100 and 1<=args.replay<=6
             and 1<=args.optimize_starts<=3 and 1<=args.optimize_steps<=100):
         parser.error("invalid bounded search size")
+    if args.search_frozen_barrier:
+        search_frozen_barrier(args.seed,args.count)
+        return
     if args.frozen_barrier:
         cases = [AttackCase(**json.loads(raw)) for raw in args.case] if args.case else [
             AttackCase(f"horizon-rebound-{label}",rho,rho+.001,(-25.,-4.),(.9997,.91),1.)
             for label,rho in ((".2",.2),(".02",.02))]
+        if args.barrier_time is not None and (not args.case or not 0.<args.barrier_time<=2.):
+            parser.error("--barrier-time requires --case and a time in (0,2]")
+        horizon = args.barrier_time if args.barrier_time is not None else (args.growth_horizon if args.case else 2.)
         for case in cases:
             for settings in SETTINGS:
-                for row in frozen_barrier_diagnostic(case,settings,args.growth_horizon if args.case else 2.):
+                for row in frozen_barrier_diagnostic(case,settings,horizon,fixed_time=args.barrier_time is not None):
                     emit(row)
         return
     if args.growth_restarts:

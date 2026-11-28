@@ -1339,3 +1339,39 @@ python -B scripts/falsify_k2_pulled_sensitivity.py --count 70 --samples 72 --hor
 python -B scripts/falsify_k2_pulled_sensitivity.py --nearby
 python -B scripts/falsify_k2_pulled_sensitivity.py --case '{"name":"pulled-inverse-shortcut-016-n19","rho1":0.2264026603868824,"rho2":0.2274026603868824,"alpha1":[-12.135457788397439,-0.36704575894814107],"u0":[0.5250102146774422,0.4328334619840731],"tau":1.9946252586930324}' --digits 36 48
 ```
+
+### 2026-11-28 — Resolving the initial-speed bound near the homogeneous family
+
+To approach the excluded homogeneous orbit through strictly admissible declining paths, set $z(0)=(L+d/2,L-d/2)$, $x=\sigma(z)$ and $\alpha_i=r(x_i-x_j)/[x_i(1-x_i)]-M$. The two initial logit speeds then equal $M$. At $T=1$ measure $D_i=(1-H_i/M)/d^2$ independently by shooting and by integrating the scaled variance forcing. The candidate limiting coefficient is $C=r\int_0^1(1-t)\sigma'(L-Mt)\,dt$.
+
+**Numerical PASS for a positive quadratic deficit on these three families. FALSIFIED for using $C$ as a lower bound at finite $d$.** In each family, at $d=0.04,0.02,0.01,0.005,0.0025$, one $D_i$ was below $C$ and one above it. The largest DOP853 versus Radau difference on the directly integrated coefficients was $2.64\,10^{-14}$.
+
+| $(r,L,M)$ | $C$ | $(D_0,D_1)$ at $d=0.04$ | $(D_0,D_1)$ at $d=0.0025$ |
+| --- | ---: | --- | --- |
+| $(0.4,0.35,1.1)$ | $0.0491795661174$ | $(0.0491538899,0.0492067967)$ | $(0.0491779155,0.0491812228)$ |
+| $(0.94,7.5,10.4)$ | $0.0256141391467$ | $(0.0257304813,0.0255093166)$ | $(0.0256210731,0.0256072502)$ |
+| $(1.2,-2.5,1.75)$ | $0.0266549045588$ | $(0.0264061772,0.0269002599)$ | $(0.0266394520,0.0266703440)$ |
+
+On the high-occupancy example with $d=0.04$, $x(0)=(0.9994581611826227,0.9994360607913078)$ and $\alpha=(-10.36163872053682,-10.43685874223106)$. Independent physical Taylor solves at 36 and 48 digits gave $D_1-C=-0.0001048225521336637352$. Both node deficits stayed positive as the measured initial-speed ratio approached one. Reproduce with `python -B scripts/falsify_k2_adjoint_clock.py --tied-uniform-limit --uniform-precision`.
+
+### 2026-11-28 — Barrier sign with one node almost stopped
+
+**Numerical PASS for the active-coordinate $\Gamma_i\le0$ test** over 19,650 sampled times on 150 strictly declining trajectories. There were 55 mixed-growth histories and 26 variance reversals meeting the script's two-sided threshold. In 43 histories the slower partner had $w_j/M\le0.01$ while the active node still had $w_i/M\ge0.1$ at a sampled time after $0.05$. The eight selected cases were replayed at their original fixed times with DOP853, Radau and the physical-coordinate variational equation.
+
+- Closest sampled interior margin for $T\ge0.05$. At $r=0.052823006335080545$, $\alpha=(-28.386968830443635,-28.337930992747424)$, $x(0)=(0.9999336389031496,0.9999523941775945)$, $T=0.05274997063702617$, the active coordinate gave $h_0/M=0.99999951916$ and $\Gamma_0=-3.41843\,10^{-8}$.
+- Closest slow-partner margin for $T\ge0.05$. At $r=0.011249234046605177$, $\alpha=(-40.965082384833565,-0.18367944974075054)$, $x(0)=(0.5663109445729985,0.32736980596560045)$ and the same $T$, the speeds were $w_0/M=0.99926335$ and $w_1/M=0.00472585$. The active value was $h_0/M=0.999683481784$ with $\Gamma_0=-1.79930301\,10^{-5}$.
+
+Run `python -B scripts/falsify_k2_initial_clock_operator.py --search-frozen-barrier --count 150 --seed 20261231`.
+
+### 2026-11-28 — The physical source of the initial-speed deficit changes sign
+
+Let $K_x=\partial_\alpha x(1)$ and let $U_x(1,t)$ be the physical variational propagator. In the single-orbit clock calculation we independently evaluated
+$$\mathbf1-B\mathbf1=\int_0^1 r(1-t)(x_0-x_1)^2\,K_x^{-1}U_x(1,t)\mathbf1\,dt.$$
+For tied initial logit speeds this gives both components of $\mathbf1-H/M$. The nonnegative scalar weight is common to both nodes.
+
+**FALSIFIED for componentwise nonnegativity of the integrand. Numerical PASS for positive full integrals on 34 controls.** Ten controls started with tied speeds and later reversed their variance ordering. Six node integrals had a resolved negative contribution. On $r=0.5$, $\alpha=(-17.224312657099077,-9.03351483704592)$, $x(0)=(0.9998354967089782,0.9999899949987998)$, both initial speeds equal $16.75464512485534$. The variance flips between $0.625$ and $0.6328125$. The second source component changes sign near $t=0.74579274859$. DOP853 gave positive and negative masses $+0.228656016086$ and $-0.039854390210$. Radau gave $+0.228656016104$ and $-0.039854390195$. The largest negative-to-positive mass ratio in the controls was $0.1742984545$. The net integrals were $+0.3028128322$ and $+0.1888016259$. Independent logit sensitivities reproduced them within $3.9\,10^{-11}$ and $1.7\,10^{-13}$ for the two methods. Concentration of negative mass relative to positive mass is a direct test of this proposed bound on tied starts.
+
+```sh
+python -B scripts/falsify_k2_adjoint_clock.py --physical-source --source-tied-count 30
+python -B scripts/falsify_k2_adjoint_clock.py --physical-source --point 8.712415464924778 2.8 .5 .52 0
+```

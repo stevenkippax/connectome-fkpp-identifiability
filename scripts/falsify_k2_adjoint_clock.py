@@ -5,14 +5,16 @@ from collections import Counter
 from dataclasses import replace
 
 import numpy as np
-from scipy.integrate import solve_ivp
+from scipy.integrate import quad, solve_ivp
 from scipy.optimize import brentq
 from scipy.stats import qmc
 
 from falsify_k2_cases import AttackCase
-from falsify_k2_flow import NumericalError, branch_derivative, f, f_and_jacobian, logit, sigmoid, sigmoid_prime, solve_flow
+from falsify_k2_flow import (NumericalError, branch_derivative, f, f_and_jacobian, logit, sigmoid,
+                             sigmoid_difference, sigmoid_prime, solve_flow)
 from falsify_k2_initial_clock_operator import AUTO, FAILS, SETTINGS, diagnose
 from falsify_k2_level_continuation import _sign_brackets
+from falsify_k2_phase_clock import _solve
 from falsify_k2_two_rho import emit
 
 
@@ -222,15 +224,259 @@ def replay(point, name, labels):
     return {"stage":"replay","labels":labels,"agreed":agreed,"rows":rows}
 
 
+def uniform_deficits(r, L, M, d, settings):
+    """Measure (1-H_i/M)/d² with tied initial speeds."""
+    z0 = L+np.array([d/2.,-d/2.])
+    a = r*f(z0)-M
+    x = sigmoid(z0)
+    if not (.001<=r<=1000 and min(np.r_[x,1.-x])>=1e-5 and max(abs(a))<=50.):
+        raise ValueError("uniform-limit input is outside the K2 box")
+    flow = solve_flow(r,a,z0,1.,settings,sensitivities=True,dense_output=True)
+    h = branch_derivative(flow)
+    direct = (1.-(r*h-a)/M)/d**2
+    K = flow.sensitivity[:,1:]
+    # E is (K*1-P*1)/d² at t=1. Integrate its scaled forcing directly.
+    def rhs(t,E):
+        z = flow.at(t)
+        _,jac = f_and_jacobian(z)
+        spread = sigmoid_difference(z[0],z[1])/d
+        return -r*(jac@E)+r*(1.-t)*spread**2/sigmoid_prime(z)
+
+    variation = solve_ivp(rhs,(0.,1.),np.zeros(2),method=settings.method,
+                          rtol=settings.rtol,atol=settings.atol)
+    if not variation.success:
+        raise NumericalError(variation.message)
+    deficit = np.linalg.solve(K,variation.y[:,-1])
+    coefficient,error = quad(lambda t:r*(1.-t)*sigmoid_prime(L-M*t),0.,1.,
+                              epsabs=2e-13,epsrel=2e-13)
+    return {"method":settings.method,"rtol":settings.rtol,"atol":settings.atol,
+            "r":r,"L":L,"M":M,"d":d,"alpha":a,"u0":x,"prediction":coefficient,
+            "prediction_quadrature_error":error,"D":deficit,"D_minus_prediction":deficit-coefficient,
+            "max_ratio_deficit":float(min(deficit)),"max_H_over_M":1.-d**2*float(min(deficit)),
+            "direct_D":direct,"direct_crosscheck_error":float(max(abs(direct-deficit)))}
+
+
+def uniform_precision(r, L, M, d, digits):
+    """Differentiate an independently integrated physical endpoint symmetrically."""
+    from mpmath import mp
+    from falsify_k2_level_precision import taylor_flow
+
+    with mp.workdps(digits+12):
+        r,L,M,d = (mp.mpf(str(x)) for x in (r,L,M,d))
+        sig = lambda z:1/(1+mp.exp(-z))
+        p = lambda z:sig(z)*(1-sig(z))
+        x = sig(L+d/2),sig(L-d/2)
+        a = [r*(x[i]-x[1-i])/(x[i]*(1-x[i]))-M for i in range(2)]
+        step = mp.mpf("1e-10") if digits<=36 else mp.mpf("1e-12")
+        parameter = [r,*a]
+        derivatives = []
+        for j in range(3):
+            plus,minus = parameter.copy(),parameter.copy()
+            plus[j] += step
+            minus[j] -= step
+            upper = taylor_flow(x,plus[0],plus[1:],1)
+            lower = taylor_flow(x,minus[0],minus[1:],1)
+            derivatives.append([(u-v)/(2*step) for u,v in zip(upper,lower)])
+        K = mp.matrix([derivatives[1],derivatives[2]]).T
+        h = mp.lu_solve(K,-mp.matrix(derivatives[0]))
+        deficit = [(1-(r*h[i]-a[i])/M)/d**2 for i in range(2)]
+        prediction = r*mp.quad(lambda t:(1-t)*p(L-M*t),[0,1])
+        fmt = lambda value:mp.nstr(value,digits)
+        return {"stage":"uniform-physical-taylor","digits":digits,"step":fmt(step),
+                "r":fmt(r),"L":fmt(L),"M":fmt(M),"d":fmt(d),
+                "D":list(map(fmt,deficit)),"prediction":fmt(prediction),
+                "D_minus_prediction":[fmt(a-prediction) for a in deficit],
+                "max_ratio_deficit":fmt(min(deficit))}
+
+
+def tied_uniform_limit(precision=False):
+    examples = ((.4,.35,1.1),(.94,7.5,10.4),(1.2,-2.5,1.75))
+    for r,L,M in examples:
+        for d in (.04,.02,.01,.005,.0025):
+            rows = [uniform_deficits(r,L,M,d,settings) for settings in SETTINGS]
+            emit({"stage":"uniform-limit","rows":rows,
+                  "solver_disagreement":float(np.max(abs(rows[0]["D"]-rows[1]["D"])))})
+    if precision:
+        for digits in (36,48):
+            emit(uniform_precision(*examples[1],.04,digits))
+
+
+def physical_source(case, settings, *, independent=False):
+    """Measure the signed physical source of the two clock deficits."""
+    r,a,x0 = case.rho1,np.asarray(case.alpha1),np.asarray(case.u0)
+    if not (.001<=r<=1000 and max(abs(a))<=50. and min(np.r_[x0,1.-x0])>=1e-5-3e-16):
+        raise ValueError("physical source input is outside the K2 box")
+    orbit,field = _solve(r,a,x0,1.,settings)
+    path = orbit.sol
+
+    def terms(t):
+        x = path(t)
+        p = x*(1.-x)
+        J = np.array([[a[0]*(1.-2*x[0])-r,r],[r,a[1]*(1.-2*x[1])-r]])
+        return p,J,r*(1.-t)*(x[0]-x[1])**2
+
+    def backward(t, state):
+        U = state[:4].reshape(2,2)
+        p,J,weight = terms(t)
+        return np.r_[(-U@J).ravel(),(-U*p[None,:]).ravel(),-weight*U.sum(axis=1)]
+
+    tail = solve_ivp(backward,(1.,0.),np.r_[np.eye(2).ravel(),np.zeros(6)],method=settings.method,
+                    rtol=settings.rtol,atol=settings.atol,dense_output=True)
+    if not tail.success:
+        raise NumericalError(tail.message)
+    initial = tail.y[:,-1]
+    P,K = initial[:8].reshape(2,2,2)
+    condition = float(np.linalg.cond(K))
+    if condition>=1e9:
+        raise NumericalError("physical growth sensitivity is ill-conditioned")
+    inverse = np.linalg.solve(K,np.eye(2))
+    B = inverse@(P*(x0*(1.-x0))[None,:])
+    deficit = 1.-B.sum(axis=1)
+    totals = inverse@initial[8:]
+    endpoint = path(1.)
+    p = endpoint*(1.-endpoint)
+    speeds0 = field(x0)/(x0*(1.-x0))
+    speeds1 = field(endpoint)/p if min(p)>0. else None
+    grid = np.unique(np.r_[np.linspace(0.,1.,129),np.geomspace(1e-6,.15,17),1.-np.geomspace(1e-6,.15,17)])
+    history = path(grid)
+    variances = np.diff(history*(1.-history),axis=0)[0]
+    variance_breaks = _sign_brackets(grid,variances,1e-9)
+    result = {"case":case._asdict(),"method":settings.method,"rtol":settings.rtol,"atol":settings.atol,
+              "tied":bool(np.ptp(speeds0)<=1e-10*max(1.,max(abs(speeds0)))),
+              "initial_logit_velocities":speeds0,"terminal_logit_velocities":speeds1,
+              "small_terminal_component":[True,True] if speeds1 is None else
+              abs(speeds1)<=1e-8*max(1.,max(abs(speeds0))),
+              "terminal_occupancy":endpoint,"terminal_minimum_variance":float(min(p)),"condition_Kx":condition,
+              "variance_reversal":bool(variance_breaks and variances[0]*variances[-1]<0.),
+              "variance_switch_brackets":variance_breaks,"source_integrated":totals,"direct_1_minus_B1":deficit,
+              "integrated_source_identity_error":totals-deficit}
+
+    def row(t):
+        return inverse@tail.sol(t)[:4].reshape(2,2)
+
+    def drive(t):
+        return row(t).sum(axis=1)
+
+    samples = np.array([drive(t) for t in grid])
+    slopes = np.array([-row(t)@terms(t)[1].sum(axis=1) for t in grid])
+    pieces = []
+    for i in range(2):
+        turning_points = [brentq(lambda t:-row(t)[i]@terms(t)[1].sum(axis=1),lo,hi,xtol=5e-14)
+                          for lo,hi in _sign_brackets(grid,slopes[:,i],2e-11)]
+        times = np.unique(np.r_[grid,turning_points])
+        values = np.array([drive(t)[i] for t in times])
+        brackets = _sign_brackets(times,values,2e-11*max(1.,max(abs(samples[:,i]))))
+        roots = [brentq(lambda t:drive(t)[i],lo,hi,xtol=5e-14) for lo,hi in brackets]
+        density = lambda t:float(terms(t)[2]*drive(t)[i])
+        edges = [0.,*roots,1.]
+        intervals = []
+        for lo,hi in zip(edges,edges[1:]):
+            mass,error = quad(density,lo,hi,epsabs=3e-13,epsrel=3e-11)
+            intervals.append({"interval":[lo,hi],"mass":mass,"error":error})
+        positive = sum(max(0.,piece["mass"]) for piece in intervals)
+        negative = -sum(min(0.,piece["mass"]) for piece in intervals)
+        pieces.append({"node":i,"roots":roots,"root_brackets":brackets,
+                       "driver_values_at_brackets":[[float(drive(t)[i]) for t in ends] for ends in brackets],
+                       "interval_masses":intervals,"positive_mass":positive,"negative_mass":negative,
+                       "negative_over_positive":negative/positive if positive>1e-12 else None,
+                       "quadrature_total":positive-negative,"quadrature_defect":positive-negative-totals[i],
+                       "quadrature_error":sum(piece["error"] for piece in intervals)})
+    result["nodes"] = pieces
+    if independent:
+        forward = diagnose(case,settings,physical=True)
+        trusted = 1.-np.asarray(forward["B_row_sums"])
+        result.update(independent_logit_deficit=trusted,independent_logit_error=totals-trusted,
+                      independent_physical_B_defect=forward["physical_operator"].get("B_defect"))
+    return result
+
+
+def physical_source_campaign(count, point=None, explicit=None):
+    selected = {}
+    if explicit is not None:
+        r,a0,a1,x0,x1 = explicit
+        case = AttackCase("explicit-physical-source",r,min(1000.,r+.001),(a0,a1),(x0,x1),1.)
+        selected[case] = ["explicit"]
+    elif point is not None:
+        case,_ = tied_case(point,"explicit-tied-source")
+        selected[case] = ["explicit"]
+    else:
+        for title,r,a,x in (
+            ("inverse-shortcut",.3,(-12.,-.4),(.5,.6)),
+            ("rebound-.2",.2,(-25.,-4.),(.9997,.91)),
+        ):
+            case = AttackCase(title,r,r+.001,a,x,1.)
+            selected[case] = ["control"]
+        for title,parameters in (
+            ("T27-exact-tied-Lambda",(8.712415464924778,2.8,1.4,.52,0.)),
+            ("T27-exact-tied-H",(8.209394544530559,1.,.0017103419709721976,.9,0.)),
+        ):
+            case,_ = tied_case(parameters,title)
+            selected[case] = ["tied reversal control"]
+        previous = [point for point in controls() if point[-1]==0.]
+        mesh = [previous[i] for i in np.linspace(0,len(previous)-1,min(count,len(previous)),dtype=int)]
+        best,coverage = {},Counter()
+        for case in [*selected,*(tied_case(point,f"earlier-tied-{i:02d}")[0] for i,point in enumerate(mesh))]:
+            try:
+                row = physical_source(case,SETTINGS[0])
+            except FAILS as error:
+                coverage[str(error)] += 1
+                continue
+            coverage["integrated"] += 1
+            coverage["tied_reversals"] += row["tied"] and row["variance_reversal"]
+            for piece in row["nodes"]:
+                ratio = piece["negative_over_positive"]
+                coverage["negative_mass_nodes"] += piece["negative_mass"]>max(1e-12,8*piece["quadrature_error"])
+                coverage["negative_totals"] += piece["quadrature_total"]<-max(1e-12,8*piece["quadrature_error"])
+                if ratio is None:
+                    continue
+                keys = ["maximum negative/positive"]
+                if row["tied"] and row["variance_reversal"]:
+                    keys.append("tied reversal maximum negative/positive")
+                for key in keys:
+                    if key not in best or ratio>best[key][0]:
+                        best[key] = ratio,case,piece["node"]
+        emit({"stage":"physical-source-summary","counts":coverage,
+              "best":{key:{"ratio":ratio,"case":case._asdict(),"node":node} for key,(ratio,case,node) in best.items()}})
+        for key,(_,case,_) in best.items():
+            selected.setdefault(case,[]).append(key)
+    for case,labels in selected.items():
+        rows = []
+        for settings in SETTINGS:
+            try:
+                rows.append(physical_source(case,settings,independent=True))
+            except FAILS as error:
+                rows.append({"method":settings.method,"error":str(error)})
+        agree = all("nodes" in row for row in rows) and np.max(
+            abs(rows[0]["source_integrated"]-rows[1]["source_integrated"]))<1e-8
+        emit({"stage":"physical-source-replay","labels":labels,"agreed":agree,"rows":rows})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--point",nargs=5,type=float,metavar=("L","DELTA","RHO","FRACTION","SKEW"))
     parser.add_argument("--count",type=int,default=128)
     parser.add_argument("--tune",type=int,default=42)
     parser.add_argument("--seed",type=int,default=20261231)
+    parser.add_argument("--tied-uniform-limit",action="store_true")
+    parser.add_argument("--uniform-precision",action="store_true")
+    parser.add_argument("--physical-source",action="store_true")
+    parser.add_argument("--source-tied-count",type=int,default=30)
+    parser.add_argument("--source-case",nargs=5,type=float,metavar=("R","ALPHA0","ALPHA1","X0","X1"))
     args = parser.parse_args()
     if not (0<=args.count<=10000 and 0<=args.tune<=1000):
         parser.error("invalid search budget")
+    if args.tied_uniform_limit:
+        tied_uniform_limit(args.uniform_precision)
+        return
+    if args.uniform_precision:
+        parser.error("--uniform-precision requires --tied-uniform-limit")
+    if args.physical_source:
+        if not 0<=args.source_tied_count<=30 or (args.point and args.source_case):
+            parser.error("physical source allows up to 30 earlier ties and one explicit case")
+        physical_source_campaign(args.source_tied_count,args.point,args.source_case)
+        return
+    if args.source_case:
+        parser.error("--source-case requires --physical-source")
     if args.point:
         emit(replay(tuple(args.point),"T27-explicit",["explicit"]))
         return
