@@ -1,7 +1,8 @@
 """Balance D-field squares on an independently refitted upward Q=0 branch."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 from scipy.optimize import brentq
@@ -21,9 +22,10 @@ class Edge:
     offset: tuple
     fraction: tuple
     clock: tuple
+    bias: tuple = (0.,) * 6
 
     def case(self, fraction):
-        return _slope_candidate(self.anchor, fraction*np.asarray(self.offset))
+        return _slope_candidate(self.anchor, fraction * np.asarray(self.offset) + self.bias)
 
     def hint(self, fraction):
         return float(np.interp(fraction, self.fraction, self.clock))
@@ -173,11 +175,152 @@ def compare(edge):
             "solver_tau_difference": delta_tau, "independently_verified_balance": agreement}
 
 
+def local_balance(edge, direction, height, center, clock, settings):
+    """Follow one upward work crossing and a transverse zero of the two field norms."""
+    profile = replace(edge, bias=tuple(height*np.asarray(direction)),
+                      fraction=(center-.5, center+.5), clock=(clock, clock))
+
+    @lru_cache(maxsize=40)
+    def sample(fraction):
+        return evaluate(profile, fraction, settings)
+
+    grid = {}
+    for radius in (.04, .12, .30, .55):
+        for candidate in (center-radius, center, center+radius):
+            if candidate not in grid:
+                try:
+                    grid[candidate] = sample(candidate)["relative_endpoint_imbalance"]
+                except NUMERICAL_FAILURES:
+                    grid[candidate] = np.nan
+        coords = sorted(grid)
+        brackets = [(a, b) for a, b in zip(coords, coords[1:]) if grid[a] * grid[b] < 0]
+        if not brackets:
+            continue
+        lo, hi = min(brackets, key=lambda pair: abs(np.mean(pair)-center))
+        fraction = brentq(lambda f: sample(f)["relative_endpoint_imbalance"], lo, hi, xtol=3e-10)
+        result = sample(fraction)
+        if not qualified(result) or abs(result["tau"]-clock) > .09*clock:
+            raise NumericalError("the continued balance lost its simultaneous roots or clock window")
+        return {**result, "height": height, "imbalance_bracket": [lo, hi],
+                "imbalance_at_ends": [grid[lo], grid[hi]]}
+    raise NumericalError("no signed field-norm bracket on the continued work crossing")
+
+
+def concise(event):
+    return {k: event[k] for k in ("height", "fraction", "tau", "case", "alpha2", "method", "rtol", "atol",
+                                  "gap", "scan3_physical_gap", "Q_slope", "relative_Q", "Q_bracket",
+                                  "mean_D_squared", "common_J_at_balance", "relative_common_J_at_balance",
+                                  "relative_endpoint_imbalance", "imbalance_bracket", "imbalance_at_ends")}
+
+
+def arc_points(edge, direction, extent, steps, initial, adaptive):
+    previous = {**initial, "height": 0.}
+    prior = None
+    nominal = extent / steps
+    step = nominal
+    while abs(extent - previous["height"]) > 1e-12:
+        step = np.copysign(min(abs(step), abs(extent-previous["height"])), extent)
+        height = previous["height"] + step
+        center, clock = previous["fraction"], previous["tau"]
+        if adaptive and prior is not None:
+            ratio = step / (previous["height"] - prior["height"])
+            center += ratio * (previous["fraction"] - prior["fraction"])
+            clock += ratio * (previous["tau"] - prior["tau"])
+        try:
+            event = local_balance(edge, direction, height, center, clock, SETTINGS[0])
+        except NUMERICAL_FAILURES as error:
+            if adaptive and abs(step) > abs(nominal) / 8:
+                step /= 2
+                continue
+            emit({"stage": "arc-stop", "height": height, "vector": direction, "error": str(error)})
+            return
+        yield previous, event
+        prior, previous = previous, event
+        step = np.copysign(min(abs(nominal), abs(step) * 1.5), extent)
+
+
+def balance_profiles(edge, width, steps, random_directions, seed, adaptive):
+    initial = solve(edge, SETTINGS[0])["balance"]
+    rng = np.random.default_rng(seed)
+    directions = list(np.eye(6))
+    for _ in range(random_directions):
+        vector = rng.normal(size=6)
+        directions.append(vector/np.linalg.norm(vector))
+    leads = []
+    counts = {"arcs": 0, "balances": 0, "J_nonnegative": 0, "sign_brackets": 0}
+    for j, direction in enumerate(directions):
+        for orientation in (1., -1.):
+            counts["arcs"] += 1
+            for previous, event in arc_points(edge, direction, orientation * width, steps, initial, adaptive):
+                counts["balances"] += 1
+                margin = event["relative_common_J_at_balance"]
+                counts["J_nonnegative"] += int(margin >= 0)
+                leads.append((margin, j, event["height"], event))
+                emit({"stage": "balanced-event", "direction": j, "value": concise(event)})
+                if previous["relative_common_J_at_balance"]*margin < 0:
+                    counts["sign_brackets"] += 1
+                    verify_common_slope(edge, direction, j, previous, event)
+    if leads:
+        _, j, height, best = max(leads, key=lambda item: item[0])
+        verified = []
+        for settings in SETTINGS:
+            try:
+                verified.append(concise(local_balance(edge, directions[j], height, best["fraction"], best["tau"],
+                                                      settings)))
+            except NUMERICAL_FAILURES as error:
+                verified.append({"method": settings.method, "error": str(error)})
+        cross_checks = []
+        if all("fraction" in row for row in verified):
+            for settings, other in zip(SETTINGS, reversed(verified)):
+                fraction, clock = other["fraction"], other["tau"]
+                chart = replace(edge, bias=tuple(height * directions[j]),
+                                fraction=(fraction-.5, fraction+.5), clock=(clock, clock))
+                try:
+                    cross_checks.append(evaluate(chart, fraction, settings))
+                except NUMERICAL_FAILURES as error:
+                    cross_checks.append({"method": settings.method, "error": str(error)})
+        emit({"stage": "closest-slope", "direction": j, "vector": directions[j], "verification": verified,
+              "cross_checks": cross_checks})
+    emit({"stage": "summary", "counts": counts, "seed": seed, "adaptive": adaptive})
+
+
+def verify_common_slope(edge, direction, index, left, right):
+    ends = sorted((left, right), key=lambda x: x["height"])
+    lo, hi = [end["height"] for end in ends]
+    reports = []
+    for settings in SETTINGS:
+        def on_chart(height):
+            weight = (height-lo)/(hi-lo)
+            fraction, clock = ((1-weight)*ends[0][k]+weight*ends[1][k] for k in ("fraction", "tau"))
+            return local_balance(edge, direction, height, fraction, clock, settings)
+        try:
+            signs = [on_chart(h)["relative_common_J_at_balance"] for h in (lo, hi)]
+            if signs[0]*signs[1] >= 0 or min(map(abs, signs)) < 1e-8:
+                raise NumericalError("the signed common-slope bracket lost independent resolution")
+            root = brentq(lambda h: on_chart(h)["relative_common_J_at_balance"], lo, hi, xtol=2e-9)
+            reports.append({"signed_ends": signs, "root": concise(on_chart(root))})
+        except NUMERICAL_FAILURES as error:
+            reports.append({"method": settings.method, "error": str(error)})
+    emit({"stage": "common-slope-bracket", "direction": index, "vector": direction, "bracket": [lo, hi],
+          "independent_replays": reports})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--edge", choices=tuple(EDGES), default="projection")
+    parser.add_argument("--profile", action="store_true", help="vary the fitted pair while preserving Q and norm balance")
+    parser.add_argument("--width", type=float, default=.35)
+    parser.add_argument("--steps", type=int, default=6)
+    parser.add_argument("--random-directions", type=int, default=0)
+    parser.add_argument("--seed", type=int, default=20261212)
+    parser.add_argument("--adaptive", action="store_true", help="predict each root and reduce steps near loss of contact")
     args = parser.parse_args()
-    emit(compare(EDGES[args.edge]))
+    if args.width <= 0 or args.steps < 1 or args.random_directions < 0:
+        parser.error("width and steps must be positive and random directions nonnegative")
+    if args.profile:
+        balance_profiles(EDGES[args.edge], args.width, args.steps, args.random_directions, args.seed, args.adaptive)
+    else:
+        emit(compare(EDGES[args.edge]))
 
 
 if __name__ == "__main__":

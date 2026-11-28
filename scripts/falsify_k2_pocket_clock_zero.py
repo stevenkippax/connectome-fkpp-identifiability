@@ -9,7 +9,8 @@ from functools import lru_cache
 import json
 
 import numpy as np
-from scipy.optimize import brentq
+from scipy.integrate import quad
+from scipy.optimize import brentq, minimize_scalar
 
 from falsify_k2_cases import AttackCase
 from falsify_k2_clock_lag import _inverse_chart
@@ -75,13 +76,58 @@ def _synchronous_order_metrics(curves, floor, horizon, t0, t1, loop_end, samples
             zero_values = [float(curves(t)[2][0]) for t in zero_window]
             one_values = [float(curves(t)[2][1]) for t in one_window]
             if (zero_values[0] > floor and zero_values[1] < -floor
-                    and one_values[0] < -floor and one_values[1] > floor):
+                    and one_values[0]*one_values[1] < 0. and min(map(abs, one_values)) > floor):
                 result["strict_earlier_brackets"] = {
                     "delta_z0": [zero_window, zero_values], "delta_z1": [one_window, one_values]}
     return result
 
 
-def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWARD_POCKET):
+def _reduced_clock(phase, first_clock, first_geo, samples):
+    q_geo, q_clock = first_geo["q"], first_clock["q"]
+    fractions = np.unique(np.r_[np.linspace(0., 1., samples), .01, .99])
+
+    @lru_cache(maxsize=4096)
+    def evaluate(fraction):
+        point = phase(q_geo+(q_clock-q_geo)*fraction)
+        point["fraction_from_geometry"] = float(fraction)
+        return point
+
+    rows = [evaluate(t) for t in fractions]
+
+    def minimum(key, trim=0.):
+        indices = np.flatnonzero((fractions >= trim) & (fractions <= 1-trim))
+        values = np.array([rows[i][key] for i in indices])
+        candidates = [rows[indices[np.argmin(values)]]]
+        for left, mid, right in zip(indices, indices[1:], indices[2:]):
+            if rows[mid][key] < min(rows[left][key], rows[right][key]):
+                optimum = minimize_scalar(lambda t: evaluate(t)[key],
+                                          bounds=(fractions[left], fractions[right]), method="bounded",
+                                          options={"xatol": 2e-10})
+                candidates.append(evaluate(float(optimum.x)))
+        return min(candidates, key=lambda row: row[key])
+
+    floor = 1e-12
+    numerators = np.array([row["clock_numerator"] for row in rows])
+    sign_brackets = _roots(fractions, numerators, lambda t: evaluate(t)["clock_numerator"], floor)
+    widths = q_clock-q_geo
+    integral, estimated_error = quad(lambda t: widths*evaluate(t)["clock_integrand"], 0., 1.,
+                                     epsabs=5e-12, epsrel=5e-10)
+    clock_difference = first_geo["L"]-first_clock["L"]
+    return {"q_interval": [q_geo, q_clock], "lag_at_synchronous": first_clock["L"],
+            "lag_at_geometry": first_geo["L"], "reduced_clock_difference": clock_difference,
+            "reduced_integral": integral, "quadrature_error_estimate": estimated_error,
+            "integral_defect": integral-clock_difference, "samples": len(rows),
+            "negative_samples": int(np.count_nonzero(numerators < -floor)),
+            "numerator_sign_floor": floor, "sign_brackets_fraction": sign_brackets,
+            "minimum_numerator": minimum("clock_numerator"),
+            "minimum_interior_numerator": minimum("clock_numerator", .01),
+            "minimum_rival_term_ratio": minimum("numerator_over_rival_terms"),
+            "minimum_base_term_ratio": minimum("numerator_over_base_terms"),
+            "minimum_full_split_ratio": minimum("numerator_over_full_split"),
+            "maximum_decomposition_defect": max(abs(row["numerator_rival_check"]) for row in rows)}
+
+
+def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWARD_POCKET, reduced=False):
     a0, a1 = seed.alpha1
     case = seed._replace(rho2=seed.rho1+factor*(seed.rho2-seed.rho1), tau=horizon,
                          alpha1=(a0+alpha0_offset, a1))
@@ -107,6 +153,8 @@ def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWAR
                 for index, (label, path) in enumerate((("u", z_u), ("v", z_v)))}
     logit0_audit = _time_audit(grid, logit_gaps[0], lambda t: float(curves(t)[2][0]),
                                max(1e-10, 32*scan2_logit_defect), skip_initial=True)
+    logit1_audit = _time_audit(grid, logit_gaps[1], lambda t: float(curves(t)[2][1]),
+                               logit0_audit["floor"], skip_initial=True)
     downward = [root for root in logit0_audit["crossings"] if root["direction"] == "down"]
 
     def velocities(zu, zv):
@@ -157,12 +205,25 @@ def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWAR
         z1_q = float(logit(q))
         u, v = [np.array([z0, z1_q]) for z0 in (zu0, zv0)]
         F_u, F_v = velocities(u, v)
-        D1_u = (b[1]-a[1])*sigmoid_prime(z1_q)+(s-r)*sigmoid_difference(zu0, z1_q)
-        numerator = s*y(q)+D1_u
+        gap0 = y(q)
+        growth = (b[1]-a[1])*sigmoid_prime(z1_q)
+        diffusion_u, diffusion_v = [(s-r)*sigmoid_difference(z0, z1_q) for z0 in (zu0, zv0)]
+        D1_u, D1_v = growth+diffusion_u, growth+diffusion_v
+        numerator = s*gap0+D1_u
+        rival_scale = abs(D1_v)+r*abs(gap0)
+        base_scale = abs(D1_u)+s*abs(gap0)
+        full_scale = abs(growth)+abs(diffusion_v)+r*abs(gap0)
         return {"q": float(q), "elapsed_u": t_u, "elapsed_v": t_v, "L": lag(q), "y": y(q),
                 "u": sigmoid(u).tolist(), "v": sigmoid(v).tolist(),
-                "velocities": [F_u.tolist(), F_v.tolist()], "D1_u": float(D1_u),
+                "velocities": [F_u.tolist(), F_v.tolist()], "D1_u": float(D1_u), "D1_v": float(D1_v),
+                "r_times_y": float(r*gap0), "s_times_y": float(s*gap0),
+                "growth_component": float(growth), "rival_diffusion_component": float(diffusion_v),
                 "clock_numerator": float(numerator), "numerator_check": float(numerator-(F_v[1]-F_u[1])),
+                "numerator_rival_check": float(numerator-(D1_v+r*gap0)),
+                "numerator_over_rival_terms": float(numerator/rival_scale) if rival_scale > 1e-14 else None,
+                "numerator_over_base_terms": float(numerator/base_scale) if base_scale > 1e-14 else None,
+                "numerator_over_full_split": float(numerator/full_scale) if full_scale > 1e-14 else None,
+                "clock_integrand": float(numerator/(F_u[1]*F_v[1])),
                 "dy_dq": float(F_v[0]/F_v[1]-F_u[0]/F_u[1]),
                 "dL_dq": float(-numerator/(F_u[1]*F_v[1]))}
 
@@ -197,7 +258,7 @@ def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWAR
     t16 = {"horizon": horizon, "samples": len(logit_gaps[0]), "t1_elapsed": t1, "t0_elapsed": t0,
            "t0_status": "found" if downward else "never-through-horizon",
            "first_delta_z0_downcrossing": downward[0] if downward else None,
-           "later_delta_z0_downcrossings": downward[1:], "delta_z0": logit0_audit,
+           "later_delta_z0_downcrossings": downward[1:], "delta_z0": logit0_audit, "delta_z1": logit1_audit,
            "forcing_g1": g_audits, "g1_at_t1": g_at_t1, "g1_delta_plus_scaled_velocity_at_t1": g_scaled_at_t1,
            "first_g1_upcrossings": g_first,
            "t1_before_t0": t1 < t0 if t1 is not None and t0 is not None else None,
@@ -230,12 +291,16 @@ def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWAR
     if positive_loop:
         order = _synchronous_order_metrics(curves, logit0_audit["floor"], horizon, t0, t1,
                                             max(first_geo["elapsed_u"], first_geo["elapsed_v"]), samples)
+    reduced_report = (_reduced_clock(phase, first_clock, first_geo, samples)
+                      if reduced and positive_loop and comparison and comparison["q_clock_minus_q_geometric"] > state_floor
+                      else None)
     return {"factor": factor, "alpha0_offset": alpha0_offset, "method": settings.method,
             "rtol": settings.rtol, "atol": settings.atol,
             "original_case": case._asdict(), "normalized_case": chart_case._asdict(),
             "alpha2": b.tolist(), "delta": delta.tolist(),
             "strict_sampled_pocket": bool(pocket), "scan2_W_A": float(W_scan), "scan2_p": p_scan.tolist(),
             "positive_sampled_y_loop": bool(positive_loop), "synchronous_order_margins": order,
+            "reduced_clock": reduced_report,
             "scan2_rival_g": g_scan_v.tolist(), "loop_interior_y_minimum": loop_y_min,
             "loop_interior_sample_ranges": loop_ranges, "loop_range_sample_count": len(loop_samples),
             "scan2_original_logit_defect": scan2_logit_defect, "state_resolution_floor": state_floor,
@@ -353,6 +418,10 @@ def _synchronous_order_search(seeds, horizon, samples, random_count, rng_seed, r
             return "strict-earlier-t0"
         if row["t16"]["t1_before_t0"] is False:
             return "earlier-t0-unresolved-brackets"
+        order = row["synchronous_order_margins"]
+        if (order["peak_logit_gap"] > 1e-4 and order["end_gap0_over_peak_gap"] is not None
+                and abs(order["end_gap0_over_peak_gap"]) < 1e-3):
+            return "near-coincident-unresolved"
         return "positive-departure-loop-with-t1"
 
     attempts, all_rows = 0, []
@@ -369,6 +438,7 @@ def _synchronous_order_search(seeds, horizon, samples, random_count, rng_seed, r
     without_t1 = [entry for entry in positive if entry[2]["t16"]["t1_elapsed"] is None]
     suspected = [entry for entry in with_t1 if result_class(entry[2]) in
                  ("strict-earlier-t0", "earlier-t0-unresolved-brackets")]
+    near = [entry for entry in with_t1 if result_class(entry[2]) == "near-coincident-unresolved"]
 
     def min_projection(entry):
         score = entry[2]["synchronous_order_margins"]["minimum_projection"]
@@ -385,8 +455,11 @@ def _synchronous_order_search(seeds, horizon, samples, random_count, rng_seed, r
           "loops_with_t1": len(with_t1), "loops_without_t1": len(without_t1),
           "strict_pocket_with_t1": sum(entry[2]["strict_sampled_pocket"] for entry in with_t1),
           "strict_earlier_t0_scouts": sum(result_class(entry[2]) == "strict-earlier-t0" for entry in suspected),
-          "other_earlier_t0_scouts": sum(result_class(entry[2]) == "earlier-t0-unresolved-brackets" for entry in suspected)})
+          "other_earlier_t0_scouts": sum(result_class(entry[2]) == "earlier-t0-unresolved-brackets" for entry in suspected),
+          "near_coincident_scouts": len(near)})
     finalists = [("earlier-t0", entry) for entry in suspected]
+    finalists.extend(("near-coincident", entry) for entry in sorted(near, key=lambda entry: abs(end_projection(entry)))
+                     [:replay_count])
     for label, rows, key in (("pre-t1-projection", with_t1, min_projection),
                              ("terminal-relative-to-peak", with_t1, end_projection),
                              ("no-t1-projection", without_t1, min_projection)):

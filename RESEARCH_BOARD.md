@@ -883,3 +883,59 @@ In an independent C12a check, 620 designs in each of the two proposed nonmonoton
 python -B scripts/falsify_k2_c11_spectral.py --sweep 13 --de-generations 4 --de-popsize 3 --horizon 100 --samples 100 --replay 2 --seed 20261130
 python -B scripts/falsify_k2_nonmonotone_chord.py --count 1240 --tune 0 --seed 20261208
 ```
+
+### 2026-11-28 — Clock lag, density and the remaining node-order question
+
+**Numerical PASS** for a strictly positive arrival lag at the resolved geometric returns in these runs. Of the 92 near-equal-$\delta$ sections above, 90 yielded a resolved first later positive-gap intersection. All 90 had positive lag. The other two gave no qualifying intersection. A separate search around the second component resolved 300 loops in 305 designs. All 24,600 interior samples and 600 endpoint evaluations of the full logit clock density were positive. Six selected loops survived independent original-IVP refits. The two searches can overlap.
+
+| Target | Reproducible original inputs $(r,s,\alpha_1,x(0))$ | Independent result |
+| --- | --- | --- |
+| Smallest lag in the 300-loop search | $(0.12570876573758372,0.15621567069074693,(-5.061577069286062,2.302777784559599),(0.0007018781885015276,0.012293057645769597))$ | $\alpha_2=(-6.773959106121921,2.3340895493003337)$. $t_u=0.05686841285$, $t_v=0.05692499170$. $t_v-t_u=+0.0000565788504624$ / $+0.0000565788503980$. Radau's local numerical lag interval was $[0.0000325195383,0.0000806381626]$. Extending the integration horizon from 8 to 14 recovered the same event. |
+| Highest $W_A(v)/[\kappa W_A(u)]$ at a true logit-gap peak | $(0.14406087447288562,0.16379643426080703,(-4.3804048508413755,2.043709465769097),(0.0008102505442303656,0.0069052279526325205))$ | $\alpha_2=(-5.205084835799043,2.063377660022651)$. The ratio was 0.99928083795797 / 0.99928083795782. At $q=0.998043240175$, the first density term was $+0.20848049$ and the full density was $+0.21502952$. |
+
+In the independently clock-calibrated search on this component, 335 connected checkpoints yielded positive lag. At the closest one, canonical DOP853 parameters were $(r,s)=(0.13969726596199222,0.20232087751791794)$, $\alpha_1=(-4.935652484340431,2.306878765241744)$, $\alpha_2=(-8.027587908811912,2.3708294916112163)$ and $x(0)=(0.0012727163835445131,0.011617056788524831)$. The two replays gave lags $+0.000477620491$ and $+0.000477620503$ with elapsed base time 0.19536544. At the base arrival time the actual simultaneous state gap was $(-2.45810\,10^{-6},-1.19430\,10^{-4})$.
+
+In two searches for a node-0 downcrossing before the first synchronous node-1 return, 28/34 and 15/15 designs qualified. All 43 qualifying evaluations had a node-1 return and positive node-0 gap there. The closest tested pre-return direction had the second component's original $r,s,\alpha_1$ and $x(0)=(0.0012727163835445131,0.00832943126290768)$. Its fitted growth in decreasing coordinates was $(-2.176622295385047,6.989036358753674)$. At elapsed $0.00561927872$, $\Delta z=(+9.43977\,10^{-6},-2.17192\,10^{-4})$ and $\Delta z_0/\|\Delta z\|=+0.043421734$ in both solvers. At $t_1=0.56192787198$, $\Delta z_0=+0.00227060349$ and $\Delta x_0=+0.00030368010$. A separate large-diffusion-ratio control did cross downward in the large-$\delta$ coordinate while the other gap was negative. It had equal scan-2 variances, and the small forcing stayed negative on both paths through elapsed 1,000. Among 12 perturbations, three kept that downcross and seven developed a small-forcing upward crossing, with no overlap.
+
+```sh
+python -B scripts/falsify_k2_section_lag.py --catalog
+python -B scripts/falsify_k2_clock_density.py --seed 20261214 --samples 64 --width 1.75 --count 168 --tune 136 --finalists 2 --anchor '{"name":"near-equal-delta-original","rho1":0.1312650517428685,"rho2":0.1785491357164557,"alpha1":[-4.676307636654071,2.1290599034980984],"u0":[0.0012727163835445131,0.011617056788524831],"tau":8}'
+python -B scripts/falsify_k2_phase_clock.py --family near-equal-pocket --span .25 --steps 10 --random-directions 16 --seed 20261212
+python -B scripts/falsify_k2_pocket_clock_zero.py --synchronous-order-search --case second-pocket --horizon 12 --samples 104 --order-radius 2.4 --order-random 4 --order-replay 1
+python -B scripts/falsify_k2_reverse_order.py --count 4 --samples 148
+```
+
+### 2026-11-28 — Following the exact slope while both scalar balances hold
+
+At each checkpoint we refitted scan 2, solved $Q(1+\tau)=0$ on the same upward crossing and independently adjusted one growth/diffusion parameter direction until $\|D(v)\|^2-\|D(u)\|^2=0$. Thus only the common defect $J=Q'-\|D(u)\|^2$ remains to test. **Numerical PASS for $J<0$ on the tracked events.** The fixed-step search found 41 balances on 20 continuation arcs. A second, adaptive search found 64 balances on 14 arcs. No resolved $J$ sign reversal occurred in either. A parameter arc ends if its signed norm-difference or upward work bracket can no longer be followed.
+
+The closest event across both searches had $Q'/\|D(u)\|^2=0.99760998722$. One root specification uses the projection edge in the script at height $-0.29828125000000005$ along seeded direction 6 of the adaptive run. On the DOP853 root use $(r,s)=(0.001,0.002250046315746529)$, $\alpha_1=(3.7803728534517362,0.4748456142883185)$, $u(0)=(0.004897422870352031,0.001457735630228775)$ and $\alpha_2=(3.781580625344012,0.445552601771896)$ from its scan-2 shot. Replaying **this fixed input** in the other solver produced the second row.
+
+| Original-IVP measurement | $\tau$ | \(Q'\) | Common squared norm | \(J\) | State-gap norm |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DOP853, $10^{-12}/10^{-14}$ | 16.5327429130954 | $4.73174814944\,10^{-6}$ | $4.74308418126\,10^{-6}$ | $-1.13360318115\,10^{-8}$ | $3.13309605874\,10^{-5}$ |
+| Radau, $10^{-13}/10^{-15}$ | 16.5327429130907 | $4.73174814946\,10^{-6}$ | $4.74308418127\,10^{-6}$ | $-1.13360318111\,10^{-8}$ | $3.13309605875\,10^{-5}$ |
+
+Both solvers also independently determined the balance parameter and replayed each other's result. All four relative norm-square imbalances were below $3.4\,10^{-15}$. A finite nonzero slope defect remains even when the signed-work and field-norm tests both balance.
+
+```sh
+python -B scripts/falsify_k2_work_balance.py --profile --edge projection --width .4 --steps 6 --random-directions 4
+python -B scripts/falsify_k2_work_balance.py --profile --adaptive --edge projection --width .46 --steps 4 --random-directions 1 --seed 20261215
+```
+
+### 2026-11-28 — Separating two nearly tangent arrival times in extended precision
+
+Three consecutive designs in the second component retained a later positive-gap return whose lag was too small for the binary64 checker's conservative timing bounds. We independently refitted scan 2 in physical coordinates at 32 and 48 reported decimal digits, located the two arrival times using their velocity Jacobian, reintegrated from time zero, and bracketed the phase intersection at fixed node-1 occupancy. The two clock intervals were disjoint at each point. For the parameterization $s=r+(0.1785491357164557-r)\exp(-5.5\lambda)$, $\alpha_1=(-4.676307636654071\exp(\lambda),2.1290599034980984)$, keep $r=0.1312650517428685$ and $x(0)=(0.0012727163835445131,0.011617056788524831)$.
+
+| Design | Base arrival | Rival arrival | Rival minus base |
+| --- | ---: | ---: | ---: |
+| Stored decimal endpoint, $s=0.13417680748488295$, $\alpha_{1,0}=-7.7625587368187405$ | 0.081414885684207 | 0.081421525554020 | $+6.63986981275\,10^{-6}$ |
+| $\lambda=0.520$ | 0.068765711102813 | 0.068770815614210 | $+5.10451139718\,10^{-6}$ |
+| $\lambda=0.535$ | 0.054495513309157 | 0.054499148374658 | $+3.63506550074\,10^{-6}$ |
+
+At $\lambda=0.535$, the fitted original growth is $\alpha_2=(-8.17148143620829016755,2.13161269711777680409)$. The geometric return is $(0.9120837700247044,0.9988398906508586)$ in the decreasing chart, at distance 0.00830695809 in the maximum norm from scan 2. The physical phase gap at the two bracket ends had opposite signs, $+2.14076609\,10^{-12},-2.14078266\,10^{-12}$. The latest base arrival in that bracket preceded the earliest rival arrival by $3.18071232\,10^{-6}$. The original-IVP mismatch at their separate arrival times was below $8\,10^{-62}$ at the higher precision. The normalized tangent determinant was $-7.92646\,10^{-7}$. On this ray the negative small-forcing condition at scan 2 changes sign near $\lambda=0.53991303$ while the base clock is still about 0.04985. The three positive lags leave C0 open.
+
+```sh
+python -B scripts/falsify_k2_section_lag.py --continue --horizon 8 --lag-horizon 5 --samples 85 --continuation-steps 12
+python -B scripts/falsify_k2_clock_precision.py --fractions endpoint .520 .535 --digits 32 48
+```

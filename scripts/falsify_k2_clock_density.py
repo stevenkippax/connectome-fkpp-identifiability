@@ -259,11 +259,19 @@ def objective(row, key):
 
 def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), objectives=("density",), width=1.):
     rng, counts, leads = np.random.default_rng(seed), Counter(), []
+    seen = set()
     seeds = tuple(anchors) or SEEDS
     scales = np.array([.075, .22, .045, .045, .20, .16] if anchors else [.6, .7, .30, .30, .48, .48])*width
     endpoints = bool(anchors or "endpoint" in objectives)
 
+    def identity(case):
+        return case.rho1, case.rho2, *case.alpha1, *case.u0, case.tau
+
     def collect(case):
+        key = identity(case)
+        if key in seen:
+            return
+        seen.add(key)
         try:
             row = audit(case, SETTINGS[0], samples, endpoints=endpoints)
         except FAILURES as exc:
@@ -303,7 +311,7 @@ def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), object
         candidates = ranked(key)
         scores[key] = candidates[0][0] if candidates else None
         for _, case, row in candidates[:finalists]:
-            picks.setdefault(case.name, (case, row, []))[2].append(key)
+            picks.setdefault(identity(case), (case, row, []))[2].append(key)
     for case, row, reasons in picks.values():
         result = verify(case, row, max(140, 2*samples), endpoints=endpoints)
         counts["confirmed_loops"] += result["confirmed_loop"]

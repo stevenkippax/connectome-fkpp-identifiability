@@ -1,0 +1,210 @@
+"""Replay a nearly tangent first geometric return with physical Taylor IVPs."""
+
+import argparse
+from functools import lru_cache
+import json
+
+from mpmath import mp
+
+from falsify_k2_level_precision import _velocity, taylor_flow
+
+
+RHO1 = "0.1312650517428685"
+RHO2_REFERENCE = "0.1785491357164557"
+ALPHA_REFERENCE = ("-4.676307636654071", "2.1290599034980984")
+START = ("0.0012727163835445131", "0.011617056788524831")
+ENDPOINT_RHO2 = "0.13417680748488295"
+ENDPOINT_ALPHA = ("-7.7625587368187405", "2.1290599034980984")
+ENDPOINT_FRACTION = "0.5068031819661458"
+ENDPOINT_CLOCKS = ("0.08141488698840077", "0.08142152685833147")
+
+
+def _det(a, b):
+    return a[0]*b[1]-a[1]*b[0]
+
+
+def _inf(v):
+    return max(map(abs, v))
+
+
+def _input(fraction):
+    r = mp.mpf(RHO1)
+    if fraction == "endpoint":
+        return r, mp.mpf(ENDPOINT_RHO2), tuple(map(mp.mpf,ENDPOINT_ALPHA)), tuple(map(mp.mpf,ENDPOINT_CLOCKS))
+    t = mp.mpf(fraction)
+    s = r + (mp.mpf(RHO2_REFERENCE)-r)*mp.exp(-mp.mpf("5.5")*t)
+    alpha = (mp.mpf(ALPHA_REFERENCE[0])*mp.exp(t), mp.mpf(ALPHA_REFERENCE[1]))
+    time = mp.mpf(ENDPOINT_CLOCKS[0])-mp.mpf(".96")*(t-mp.mpf(ENDPOINT_FRACTION))
+    if time <= mp.mpf(".001"):
+        raise ValueError("provide a fraction with a nontrivial expected third-scan time")
+    return r,s,alpha,(time,time+mp.mpf(".000004"))
+
+
+def _shot(start, r, s, a, goal):
+    match = taylor_flow(start,r,a,1)
+
+    @lru_cache(maxsize=40)
+    def end(b0, b1):
+        return taylor_flow(start,s,(b0,b1),1)
+
+    def defect(b0, b1):
+        return tuple(v-u for u,v in zip(match,end(b0,b1)))
+
+    b = tuple(mp.findroot(defect,a,tol=goal**2,maxsteps=14,verify=False))
+    fitted = end(*b)
+    residual = _inf(defect(*b))
+    if residual > goal:
+        raise ArithmeticError("scan-2 shot did not converge")
+    return b, match, fitted, residual
+
+
+def _clocks(orbits, fields, start, goal):
+    times = mp.matrix(start)
+    minimum = max(mp.mpf(".001"),min(start)/3)
+    upper = max(start)*2
+    for step in range(16):
+        u,v = [path(t) for path,t in zip(orbits,times)]
+        uvel,vvel = [field(x) for field,x in zip(fields,(u,v))]
+        jac = mp.matrix([[uvel[0],-vvel[0]],[uvel[1],-vvel[1]]])
+        residual = mp.matrix([a-b for a,b in zip(u,v)])
+        update = mp.lu_solve(jac,residual)
+        if _inf(update) <= goal and _inf(residual) <= goal:
+            return tuple(times), step
+        trial = times-update
+        if not all(minimum < t < upper for t in trial):
+            raise ArithmeticError("clock Newton left the nontrivial local return")
+        times = trial
+    raise ArithmeticError("clock Newton did not converge")
+
+
+def _inverse_node1(orbits, fields, clocks, x, goal):
+    states, times = [], []
+    for orbit,field,initial_time in zip(orbits,fields,clocks):
+        time = initial_time
+        for _ in range(15):
+            state = orbit(time)
+            change = (state[1]-x)/field(state)[1]
+            if abs(change) <= goal:
+                break
+            time -= change
+            if time <= 0:
+                raise ArithmeticError("inverse clock left the post-scan orbit")
+        else:
+            raise ArithmeticError("inverse clock did not converge")
+        states.append(state)
+        times.append(time)
+    return states[1][0]-states[0][0], tuple(times)
+
+
+def replay(fraction, digits):
+    with mp.workdps(digits+12):
+        r,s,a,guess = _input(fraction)
+        start = tuple(map(mp.mpf,START))
+        goal = mp.power(10,-digits+3)
+        b, u_scan, v_scan, fit_defect = _shot(start,r,s,a,goal)
+        raw_delta = tuple(r/s*beta-alpha for alpha,beta in zip(a,b))
+        reflect = raw_delta[0] < 0 and raw_delta[1] < 0
+        direction = -1 if reflect else 1
+        order = tuple(sorted((0,1),key=lambda i: direction*raw_delta[i],reverse=True))
+
+        def vector(x):
+            return tuple(direction*x[i] for i in order)
+
+        def state(x):
+            return tuple(1-x[i] if reflect else x[i] for i in order)
+
+        delta = vector(raw_delta)
+        aa, bb = vector(a), vector(b)
+        fields = (lambda x: _velocity(x,r,aa), lambda x: _velocity(x,s,bb))
+
+        def tail(rho, alpha, initial):
+            @lru_cache(maxsize=80)
+            def orbit(t):
+                return state(taylor_flow(initial,rho,alpha,t))
+            return orbit
+
+        orbits = (tail(r,a,u_scan),tail(s,b,v_scan))
+        clocks, iterations = _clocks(orbits,fields,guess,goal)
+        u = state(taylor_flow(start,r,a,1+clocks[0]))
+        v = state(taylor_flow(start,s,b,1+clocks[1]))
+        direct_defect = _inf(tuple(x-y for x,y in zip(u,v)))
+        velocities = tuple(field(x) for field,x in zip(fields,(u,v)))
+        fu,fv = velocities
+        determinant = _det(fu,fv)
+        scaled_det = determinant/(mp.hypot(*fu)*mp.hypot(*fv))
+        phase_slope = fv[0]/fv[1]-fu[0]/fu[1]
+        lag_slope = 1/fv[1]-1/fu[1]
+        lag = clocks[1]-clocks[0]
+        scan = state(u_scan)
+        scan_velocities = tuple(field(scan) for field in fields)
+        p = tuple(x*(1-x) for x in scan)
+        g = tuple((v0-u0)/p0 for u0,v0,p0 in zip(*scan_velocities,p))
+        w = lambda x,field: delta[1]*field[0]/(x[0]*(1-x[0]))-delta[0]*field[1]/(x[1]*(1-x[1]))
+        w_scan, w_return = w(scan,scan_velocities[0]),w(u,fu)
+        departure = min(_inf(tuple(x-y for x,y in zip(origin,terminal)))
+                        for origin,terminal in zip((state(u_scan),state(v_scan)),(u,v)))
+        half_width = min((scan[1]-u[1])/1000,abs(lag)*min(abs(fu[1]),abs(fv[1]))/16)
+        if not half_width > goal:
+            raise ArithmeticError("phase bracket collapsed below working precision")
+        positions = (u[1]+half_width,u[1]-half_width)
+        phase_points = [_inverse_node1(orbits,fields,clocks,x,goal) for x in positions]
+        phases = tuple(row[0] for row in phase_points)
+        brackets = tuple((phase_points[0][1][i],phase_points[1][1][i]) for i in (0,1))
+        earlier_index = int(lag < 0)
+        later_index = 1-earlier_index
+        separation = brackets[later_index][0]-brackets[earlier_index][1]
+        pre = []
+        for fraction_of_clock in map(mp.mpf,(".08",".3",".65")):
+            fixed = orbits[0](clocks[0]*fraction_of_clock)[1]
+            phase, times = _inverse_node1(orbits,fields,tuple(t*fraction_of_clock for t in clocks),fixed,goal)
+            pre.append((fixed,phase,times))
+        strict = (delta[0] > delta[1] > 0 and mp.mpf("1.01") <= delta[0]/delta[1] <= mp.mpf("1.2")
+                  and p[0] > p[1] and g[0] > 0 > g[1]
+                  and w_scan > 0 > w_return and scaled_det < 0
+                  and max(*scan_velocities[0],*scan_velocities[1],*fu,*fv) < 0
+                  and min(clocks) > mp.mpf(".001") and departure > mp.mpf("1e-6")
+                  and direct_defect < goal and phases[0] > goal > -goal > phases[1]
+                  and all(row[1] > goal for row in pre) and separation > goal)
+
+        def simplify(value):
+            if isinstance(value,(tuple,list)):
+                return [simplify(item) for item in value]
+            return mp.nstr(value,digits) if isinstance(value,type(mp.mpf(1))) else value
+
+        row = {"fraction": fraction, "digits": digits, "qualified": strict, "rho1":r,"rho2":s,
+               "alpha1":a,"alpha2":b,"u0":start,"normalized_scan2":scan,"delta":delta,
+               "ratio":delta[0]/delta[1],"scan2_p":p,"scan2_g":g,"scan2_W_A":w_scan,
+               "scan2_defect":fit_defect,"clocks":clocks,"lag":lag,"lag_over_spacing":lag/min(clocks),
+               "clock_iterations":iterations,"root_state_u":u,"root_state_v":v,"original_event_defect":direct_defect,
+               "phase_coordinate_bracket":positions,"phase_signed_endpoints":phases,"clock_brackets":brackets,
+               "disjoint_clock_margin":separation,"pre_return_probes":pre,"departure_inf":departure,
+               "physical_velocities":velocities,"return_W_A":w_return,
+               "scaled_det":scaled_det,"clock_jacobian_determinant":-determinant,
+               "phase_slope":phase_slope,"lag_spatial_derivative":lag_slope}
+        return {key:simplify(value) for key,value in row.items()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fractions",nargs="+",default=("endpoint",),help="endpoint and/or exact ray fractions")
+    parser.add_argument("--digits",type=int,nargs="+",default=(32,48))
+    args = parser.parse_args()
+    if any(digits < 28 or digits > 100 for digits in args.digits):
+        parser.error("use 28–100 requested decimal digits")
+    for fraction in args.fractions:
+        results = []
+        for digits in args.digits:
+            try:
+                row = replay(fraction,digits)
+            except (ValueError,ArithmeticError,ZeroDivisionError) as exc:
+                row = {"fraction":fraction,"digits":digits,"error":str(exc),"qualified":False}
+            print(json.dumps(row),flush=True)
+            results.append(row)
+        if len(results) > 1 and all(row.get("qualified") for row in results):
+            with mp.workdps(max(args.digits)+4):
+                difference = max(abs(mp.mpf(row["lag"])-mp.mpf(results[0]["lag"])) for row in results[1:])
+            print(json.dumps({"fraction":fraction,"cross_precision_lag_difference":mp.nstr(difference,12)}),flush=True)
+
+
+if __name__ == "__main__":
+    main()
