@@ -386,8 +386,32 @@ def physical_source(case, settings, *, independent=False):
         forward = diagnose(case,settings,physical=True)
         trusted = 1.-np.asarray(forward["B_row_sums"])
         result.update(independent_logit_deficit=trusted,independent_logit_error=totals-trusted,
+                      H_over_M=np.asarray(forward["H"])/forward["M"],
                       independent_physical_B_defect=forward["physical_operator"].get("B_defect"))
     return result
+
+
+def physical_source_replay(case, labels):
+    rows = []
+    for settings in SETTINGS:
+        try:
+            rows.append(physical_source(case,settings,independent=True))
+        except FAILS as error:
+            rows.append({"method":settings.method,"error":str(error)})
+    agreed = all("nodes" in row for row in rows) and np.max(
+        abs(rows[0]["source_integrated"]-rows[1]["source_integrated"]))<1e-8
+    counterexample = False
+    if agreed and all(row["tied"] for row in rows):
+        for node in range(2):
+            def negative(row):
+                part = row["nodes"][node]
+                allowance = max(1e-9,12*abs(row["independent_logit_error"][node]),
+                                12*part["quadrature_error"],12*abs(part["quadrature_defect"]))
+                return part["quadrature_total"]<-allowance and row["H_over_M"][node]>1.+allowance
+
+            counterexample |= all(negative(row) for row in rows)
+    return {"stage":"physical-source-replay","labels":labels,"agreed":agreed,
+            "violates_tied_bound":counterexample,"rows":rows}
 
 
 def physical_source_campaign(count, point=None, explicit=None):
@@ -440,15 +464,103 @@ def physical_source_campaign(count, point=None, explicit=None):
         for key,(_,case,_) in best.items():
             selected.setdefault(case,[]).append(key)
     for case,labels in selected.items():
-        rows = []
-        for settings in SETTINGS:
-            try:
-                rows.append(physical_source(case,settings,independent=True))
-            except FAILS as error:
-                rows.append({"method":settings.method,"error":str(error)})
-        agree = all("nodes" in row for row in rows) and np.max(
-            abs(rows[0]["source_integrated"]-rows[1]["source_integrated"]))<1e-8
-        emit({"stage":"physical-source-replay","labels":labels,"agreed":agree,"rows":rows})
+        emit(physical_source_replay(case,labels))
+
+
+def optimize_physical_source(count, seed):
+    """Target mass cancellation in exactly tied high-, low- and interior-state starts."""
+    initial = (
+        (10.112415464924778,2.8,.5,8.712415464924778/.52),
+        (10.65,1.6,.85,22.),
+        (8.5,4.6,.22,14.),
+        (5.0,3.2,.32,10.),
+        (1.0,3.0,.25,4.2),
+        (-3.2,3.4,.15,1.05),
+        (-7.5,4.5,.035,.36),
+    )
+    anchors = np.asarray(initial)
+    anchors[:,2:] = np.log(anchors[:,2:])
+    dimension_width = np.array([1.7,1.45,.92,.29])
+    floor,roof = np.array([.12,np.log(.001),np.log(.045)]),np.array([8.,np.log(3.8),np.log(49.5)])
+    lanes = anchors.copy()
+    fitness = np.full(len(anchors),-1.)
+    rng,coverage = np.random.default_rng(seed),Counter()
+    seen = set()
+    winner = None
+    verified = set()
+
+    for i in range(count+24):
+        if coverage["attempted"]>=count:
+            break
+        lane = i%len(anchors)
+        if i<len(anchors):
+            proposal = anchors[lane].copy()
+        else:
+            follow_winner = i>=2*count//3 and winner is not None
+            origin = winner[1] if follow_winner else lanes[lane]
+            width = (1.2,.6,.29,.13)[(i//len(anchors))%4] if not follow_winner else .55*(.12**((i-2*count//3)/(count/3)))
+            direction = rng.normal(size=4)
+            if i%3==0:
+                direction *= np.eye(4)[(i//3)%4]
+            proposal = origin+width*dimension_width*direction
+        proposal[1:] = np.clip(proposal[1:],floor,roof)
+        limit = BOX_LOGIT-proposal[1]/2.-1e-10
+        proposal[0] = np.clip(proposal[0],-limit,limit)
+        key = tuple(proposal)
+        if key in seen:
+            continue
+        seen.add(key)
+        coverage["attempted"] += 1
+        midpoint,contrast,rr,mm = proposal
+        r,M = np.exp([rr,mm])
+        x = sigmoid(midpoint+np.array([-.5,.5])*contrast)
+        a = r*f(logit(x))-M
+        if not (.001<=r<=1000. and max(abs(a))<=50. and min(np.r_[x,1.-x])>=1e-5):
+            coverage["outside box"] += 1
+            continue
+        case = AttackCase(f"tied-source-opt-{i:03d}",r,min(1000.,r+.001),tuple(a),tuple(x),1.)
+        try:
+            row = physical_source(case,SETTINGS[0])
+        except FAILS as error:
+            coverage[str(error)] += 1
+            continue
+        if not row["tied"] or max(row["initial_logit_velocities"])>=-1e-9:
+            coverage["unresolved declining tie"] += 1
+            continue
+        if (row["condition_Kx"]>1e6 or row["terminal_minimum_variance"]<1e-9
+                or any(row["small_terminal_component"]) or max(row["terminal_logit_velocities"])>=0.):
+            coverage["guarded terminal or sensitivity"] += 1
+            continue
+        eligible = []
+        for node in row["nodes"]:
+            i_node = node["node"]
+            error = max(node["quadrature_error"],abs(node["quadrature_defect"]),
+                        abs(row["integrated_source_identity_error"][i_node]))
+            if node["positive_mass"]>max(1e-10,30*error):
+                eligible.append(node)
+        if not eligible:
+            coverage["unresolved signed mass"] += 1
+            continue
+        coverage["resolved tied designs"] += 1
+        node = max(eligible,key=lambda item:item["negative_over_positive"])
+        score = node["negative_over_positive"]
+        coverage["resolved negative mass at either node"] += node["negative_mass"]>max(1e-11,12*node["quadrature_error"])
+        if score>=fitness[lane]:
+            lanes[lane],fitness[lane] = proposal,score
+        if winner is None or score>winner[0]:
+            winner = score,proposal.copy(),case,node["node"]
+        if score>1.+1e-8:
+            report = physical_source_replay(case,["possible negative tied total"])
+            emit(report)
+            verified.add(case)
+    report = None
+    if winner is not None:
+        score,parameters,case,node = winner
+        report = {"ratio":score,"case":case._asdict(),"node":node,
+                  "midpoint":parameters[0],"contrast":parameters[1],"M":np.exp(parameters[3])}
+    emit({"stage":"physical-source-optimization","counts":coverage,"best":report})
+    if winner is not None and winner[2] not in verified:
+        emit(physical_source_replay(winner[2],["optimized tied maximum negative/positive"]))
 
 
 def main():
@@ -462,6 +574,7 @@ def main():
     parser.add_argument("--physical-source",action="store_true")
     parser.add_argument("--source-tied-count",type=int,default=30)
     parser.add_argument("--source-case",nargs=5,type=float,metavar=("R","ALPHA0","ALPHA1","X0","X1"))
+    parser.add_argument("--source-optimize",type=int)
     args = parser.parse_args()
     if not (0<=args.count<=10000 and 0<=args.tune<=1000):
         parser.error("invalid search budget")
@@ -473,10 +586,15 @@ def main():
     if args.physical_source:
         if not 0<=args.source_tied_count<=30 or (args.point and args.source_case):
             parser.error("physical source allows up to 30 earlier ties and one explicit case")
-        physical_source_campaign(args.source_tied_count,args.point,args.source_case)
+        if args.source_optimize is not None:
+            if not 1<=args.source_optimize<=280 or args.point or args.source_case:
+                parser.error("physical source optimization requires 1–280 designs and no explicit case")
+            optimize_physical_source(args.source_optimize,args.seed)
+        else:
+            physical_source_campaign(args.source_tied_count,args.point,args.source_case)
         return
-    if args.source_case:
-        parser.error("--source-case requires --physical-source")
+    if args.source_case or args.source_optimize is not None:
+        parser.error("source-specific arguments require --physical-source")
     if args.point:
         emit(replay(tuple(args.point),"T27-explicit",["explicit"]))
         return

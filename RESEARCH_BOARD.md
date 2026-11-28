@@ -1375,3 +1375,5 @@ For tied initial logit speeds this gives both components of $\mathbf1-H/M$. The 
 python -B scripts/falsify_k2_adjoint_clock.py --physical-source --source-tied-count 30
 python -B scripts/falsify_k2_adjoint_clock.py --physical-source --point 8.712415464924778 2.8 .5 .52 0
 ```
+
+A seven-start search maximized the actual negative-to-positive mass ratio with the initial speeds tied. Of 240 proposals, 227 passed the domain and conditioning checks, 147 had resolved negative mass, and none had a negative total. The largest ratio was $0.238431550853$ / $0.238431550840$ at $r=0.24397271729653103$, $\alpha=(-16.08527186765988,-6.512717872248405)$, $x(0)=(0.9995732592550447,0.9999891306164195)$, $M=15.847411800578456$. Node 1's source crossed zero at $t=0.7713944620$. Its masses $+0.3516866617$ and $-0.0838531962$ leave a deficit of $+0.2678334656$ and $H_1/M=0.7321665344$. This tests the full weighted sign on the surviving designs. Reproduce with `python -B scripts/falsify_k2_adjoint_clock.py --physical-source --source-optimize 240 --seed 20261231`.
