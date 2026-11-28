@@ -131,7 +131,8 @@ def crossings(case, previous, settings=SETTINGS[0], *, prediction=None, canonica
             and np.max(np.abs(alpha)) <= 50 and np.all((tau >= .001) & (tau <= 1000))
             and np.all((np.array(case.u0) >= 1e-5) & (np.array(case.u0) <= 1-1e-5))):
         raise ValueError("canonical parameters outside the separated study box")
-    intrinsic_speed = np.array([np.linalg.norm(field(case.u0)) for field in fields])
+    initial = np.asarray(case.u0)
+    intrinsic_speed = np.array([np.linalg.norm(field(initial)) for field in fields])
     canonical_speed = t1*intrinsic_speed
     if np.min(intrinsic_speed) < 1e-6:
         raise ValueError("excluded nearly stationary initial condition")
