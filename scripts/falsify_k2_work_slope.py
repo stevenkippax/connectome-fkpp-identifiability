@@ -25,6 +25,14 @@ SLOPE_SEEDS = (LEVEL,
                LEVEL._replace(name="closest-relative", u0=(.05, .1175), tau=6.848279829811796),
                LEVEL._replace(name="near-fold", u0=(.1125, .18), tau=3.976073031840862))
 THRESHOLD_SEED = LEVEL._replace(name="interior-threshold", alpha1=(6., -.002501457725947521), tau=656.325)
+MOTION_SEEDS = (
+    AttackCase("motion-projection", .0010093320290575278, .002159462613316366,
+               (2.314598734244134, .5783007830431731), (.01863879668223182, .005004350250909587),
+               14.824698822724544),
+    AttackCase("motion-low-start", .0010091980024729728, .0023096893751157112,
+               (2.812497960346092, .5134564379154786), (.00842956920448543, .002265735944228199),
+               20.42215001935032),
+)
 OPTIONAL_PROJECTIONS = ("relative_E1", "relative_E2", "G", "G2")
 VELOCITY_COMPONENTS = ("F1_u_0", "F1_u_1", "F2_v_0", "F2_v_1")
 
@@ -507,7 +515,7 @@ def _slope_candidate(anchor, offset, *, epsilon_span=None):
 
 
 def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=False, window=None,
-                     interior=None, aligned=False, min_D_squared=0., long_clock=False):
+                     interior=None, aligned=False, min_D_squared=0., long_clock=False, log_grid=False):
     first, shot, speed, heterogeneity = shoot(case, settings, False)
     if min(speed, heterogeneity) <= 1e-6:
         return None
@@ -543,6 +551,8 @@ def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=Fals
         tail_solver = pair.method
 
     grid = np.unique(np.r_[np.linspace(lower, upper, 35), hint])
+    if log_grid:
+        grid = np.unique(np.r_[grid, np.geomspace(lower, upper, 30)])
     values = measure(grid)
     turns = [brentq(lambda t: float(measure(t)["Q_slope"]), *edge, xtol=5e-12)
              for edge in _sign_brackets(grid, values["Q_slope"], Q_SLOPE_FLOOR / 10)]
@@ -662,9 +672,123 @@ def _moderate_motion(case, event):
     motion_loss = np.sum(np.maximum(0., 1 - balanced / .05) + np.maximum(0., 1 - max_speed / 1e-4))
     return {"qualified": same_sign and base_ratio and moving, "same_sign_rates": same_sign,
             "base_ratio_qualified": base_ratio, "rate_ratios": ratios, "moving": moving,
+            "common_rate_sign": bool(np.min(rates) > 0 or np.max(rates) < 0),
+            "both_ratios_qualified": all(ratio is not None and 1.5 <= ratio <= 6. for ratio in ratios),
             "qualification_deficit": float(float(not same_sign) + ratio_loss + motion_loss),
             "endpoint_physical_velocities": speeds.tolist(), "relative_min_endpoint_speeds": balanced.tolist(),
+            "minimum_moving_fraction": float(np.min(balanced)),
             "max_endpoint_speeds": max_speed.tolist()}
+
+
+def _motion_candidate(anchor, offset, horizon):
+    r = float(np.clip(anchor.rho1 * np.exp(1.1 * offset[0]), .001, 999.999))
+    gap = float((anchor.rho2 - anchor.rho1) * np.exp(1.4 * offset[1]))
+    rates = np.abs(anchor.alpha1)
+    fast = int(np.argmax(rates))
+    slow = 1 - fast
+    ratio = float(np.clip(rates[fast] / rates[slow] * np.exp(.8 * offset[3]), 1.5, 6.))
+    rates[slow] = np.clip(rates[slow] * np.exp(.9 * offset[2]), .002, 50. / ratio)
+    rates[fast] = rates[slow] * ratio
+    direction = np.sign(anchor.alpha1[0])
+    # Use the particle-hole chart for decreasing growth, then restore the original sign.
+    z = direction * logit(anchor.u0)
+    z[fast] += (2.3 if offset[4] < 0 else 1.) * offset[4]
+    z[slow] += 1.5 * offset[5]
+    limit = logit([1e-5, 1 - 1e-5])
+    start = sigmoid(direction * np.clip(z, *limit))
+    upper = min(horizon, max(1., 1.85 * anchor.tau + .2))
+    hint = float(np.clip(anchor.tau * np.exp(.82 * offset[6]), .00101, .999 * upper))
+    case = AttackCase(f"motion-{anchor.name}", r, min(1000., r + gap), tuple(direction * rates), tuple(start), hint)
+    return case, (.001, upper)
+
+
+def _motion_admissible(motion):
+    return (motion["common_rate_sign"] and motion["both_ratios_qualified"]
+            and min(motion["max_endpoint_speeds"]) >= 1e-4)
+
+
+def _motion_population(args, emit, seeds, round_index, event_options):
+    anchors = [case for case in seeds if min(case.alpha1) > 0 or max(case.alpha1) < 0]
+    counts = Counter()
+    candidates = []
+    if not anchors:
+        emit({"stage": "motion-summary", "round": round_index + 1, "counts": dict(counts),
+              "best_partial": None, "reason": "no same-sign seed"})
+        return None
+    seed = args.seed + 1009 * round_index
+    rng = np.random.default_rng(seed)
+    radius = .72**round_index
+    population = rng.uniform(-radius, radius, size=(max(len(anchors), 8 * args.de_popsize), 8))
+    population[:, 0] = rng.integers(len(anchors), size=len(population))
+    population[:len(anchors), 0] = np.arange(len(anchors))
+    population[:len(anchors), 1:] = 0.
+    for i in (4, 5, 7):
+        subset = population[len(anchors)::2, i]
+        subset[:] = -np.abs(subset)
+
+    def objective(point):
+        counts["evaluated"] += 1
+        anchor = anchors[int(np.clip(np.rint(point[0]), 0, len(anchors) - 1))]
+        case, window = _motion_candidate(anchor, point[1:], args.horizon)
+        try:
+            event = _anchored_upward(case, case.tau, args.horizon, AUTO_SETTINGS, window=window,
+                                     log_grid=True, **event_options)
+        except NUMERICAL_FAILURES:
+            counts["failed_fit_or_solver"] += 1
+            return 3.
+        if event is None:
+            counts["no_resolved_upward_root"] += 1
+            return 2.
+        counts["resolved_upward_roots"] += 1
+        motion = _moderate_motion(case, event)
+        event["moderate_motion"] = motion
+        if not _motion_admissible(motion):
+            counts["outside_motion_sector"] += 1
+            ratio_losses = [1. if ratio is None else max(0., np.log(1.5 / ratio), np.log(ratio / 6.))
+                            for ratio in motion["rate_ratios"]]
+            speed_loss = max(0., 1 - min(motion["max_endpoint_speeds"]) / 1e-4)
+            return 1. + .2 * (not motion["common_rate_sign"]) + .3 * np.tanh(sum(ratio_losses) + speed_loss)
+        counts["admissible_upward_roots"] += 1
+        counts["moving_at_least_five_percent"] += motion["moving"]
+        minimum = motion["minimum_moving_fraction"]
+        candidates.append((minimum, event, case))
+        return -minimum
+
+    differential_evolution(objective, [(0., float(len(anchors) - 1))] + [(-radius, radius)] * 7,
+                           maxiter=args.de_generations, init=population, seed=seed, polish=False, workers=1)
+    ranked = sorted(candidates, key=lambda item: (-item[0], item[1]["tau"]))
+    emit({"stage": "motion-summary", "round": round_index + 1, "counts": dict(counts), "seed": seed,
+          "best_partial": ranked[0][1] if ranked else None})
+    seen, verified = set(), []
+    for minimum, event, case in ranked:
+        key = (case.rho1, case.rho2, case.alpha1, case.u0, event["tau"])
+        if key in seen:
+            continue
+        seen.add(key)
+        results = _replay(case, event)
+        for row in results:
+            if row.get("resolved"):
+                row["moderate_motion"] = _moderate_motion(case, row)
+        reproduced = all(row.get("resolved") and row["direction"] == "up"
+                         and _motion_admissible(row["moderate_motion"])
+                         and abs(row["tau"] - event["tau"]) < 2e-5
+                         and abs(row["moderate_motion"]["minimum_moving_fraction"] - minimum) < 1e-6
+                         for row in results)
+        confirmed = min((row["moderate_motion"]["minimum_moving_fraction"] for row in results),
+                        default=None) if reproduced else None
+        emit({"stage": "motion-replay", "round": round_index + 1, "candidate": event,
+              "original_replays": results, "reproduced": reproduced, "confirmed_minimum_moving_fraction": confirmed,
+              "both_originals_at_least_five_percent": confirmed is not None and confirmed >= .05})
+        if reproduced:
+            verified.append((confirmed, case._replace(tau=event["tau"])))
+        if len(verified) >= max(1, args.replay) or len(seen) >= max(4, 4 * args.replay):
+            break
+    if not verified:
+        return None
+    minimum, winner = max(verified, key=lambda item: item[0])
+    emit({"stage": "motion-round-winner", "round": round_index + 1, "next_anchor": winner._asdict(),
+          "confirmed_minimum_moving_fraction": minimum})
+    return winner
 
 
 def _parse_conditional_anchor(raw):
@@ -694,7 +818,18 @@ def _conditional_campaign(args, emit):
     event_options = {"interior": args.require_interior_same_sign, "aligned": args.require_aligned,
                      "min_D_squared": max(args.conditional_min_D_squared, 1e-20 if threshold else 0.),
                      "long_clock": threshold}
-    seeds = SLOPE_SEEDS
+
+    def report_seed(case, anchor, **metadata):
+        replays = _replay(case, anchor) if args.conditional_seed_only else None
+        if args.conditional_moderate_motion or "motion" in objectives:
+            anchor["moderate_motion"] = _moderate_motion(case, anchor)
+            for item in replays or ():
+                if item.get("resolved"):
+                    item["moderate_motion"] = _moderate_motion(case, item)
+        emit({"stage": "conditional-seed", "family": args.conditional_family, "event": anchor,
+              "original_replays": replays, **metadata})
+
+    seeds = MOTION_SEEDS if objectives == ("motion",) else SLOPE_SEEDS
     if threshold:
         lower, upper = args.threshold_bracket
         reference = THRESHOLD_SEED._replace(tau=(lower + upper) / 2)
@@ -707,9 +842,7 @@ def _conditional_campaign(args, emit):
             return
         event_options["min_D_squared"] = max(event_options["min_D_squared"], anchor["mean_D_squared"] * 1e-8)
         seeds = (reference._replace(tau=anchor["tau"]),)
-        emit({"stage": "conditional-seed", "family": args.conditional_family, "event": anchor,
-              "minimum_candidate_D_squared": event_options["min_D_squared"],
-              "original_replays": _replay(seeds[0], anchor) if args.conditional_seed_only else None})
+        report_seed(seeds[0], anchor, minimum_candidate_D_squared=event_options["min_D_squared"])
     elif args.conditional_anchor or args.conditional_seed_only:
         accepted = []
         for case in args.conditional_anchor or seeds:
@@ -724,18 +857,19 @@ def _conditional_campaign(args, emit):
             else:
                 isolated = case._replace(tau=anchor["tau"])
                 accepted.append(isolated)
-                emit({"stage": "conditional-seed", "family": args.conditional_family, "event": anchor,
-                      "input_hint": case.tau,
-                      "original_replays": _replay(isolated, anchor) if args.conditional_seed_only else None})
+                report_seed(isolated, anchor, input_hint=case.tau)
         seeds = tuple(accepted)
     if args.conditional_seed_only or not seeds:
         return
 
     for index, objective_name in enumerate(objectives):
-        round_seeds = seeds
+        round_seeds = MOTION_SEEDS if objective_name == "motion" and not args.conditional_anchor else seeds
         for round_index in range(args.conditional_rounds):
-            winner = _conditional_population(args, emit, objective_name, index, round_index, round_seeds,
-                                             settings, case_options, event_options)
+            if objective_name == "motion":
+                winner = _motion_population(args, emit, round_seeds, round_index, event_options)
+            else:
+                winner = _conditional_population(args, emit, objective_name, index, round_index, round_seeds,
+                                                 settings, case_options, event_options)
             if winner is None:
                 break
             round_seeds = (winner,)
@@ -938,8 +1072,8 @@ def main():
     parser.add_argument("--conditional-moderate-motion", action="store_true",
                         help="score same-sign rates, base |fast/slow| in [1.5,6], and both moving endpoint nodes")
     parser.add_argument("--conditional-objectives", nargs="+",
-                        choices=("one-sided", "joint", "E1-min", "E1-max", "projection"),
-                        help="choose objectives for --conditional; projection minimizes G; default: one-sided and joint")
+                        choices=("one-sided", "joint", "E1-min", "E1-max", "projection", "motion"),
+                        help="choose objectives for --conditional; motion maximizes the minimum moving fraction")
     parser.add_argument("--conditional-seed-only", action="store_true", help="refit and replay seeds without running DE")
     parser.add_argument("--threshold-bracket", nargs=2, type=float, default=(312.65, 1000.),
                         metavar=("LOW", "HIGH"), help="elapsed bounds for locating the interior-threshold seed root")
@@ -957,6 +1091,9 @@ def main():
     if args.conditional or args.conditional_e1:
         if args.conditional_e1 and args.conditional_objectives:
             parser.error("--conditional-objectives is only for --conditional")
+        if ("motion" in (args.conditional_objectives or ())
+                and (args.conditional_family != "level-return" or args.require_interior_same_sign)):
+            parser.error("the motion objective requires the level-return family with same-sign growth rates")
         if args.conditional_anchor and args.conditional_family != "level-return":
             parser.error("--conditional-anchor is only for the level-return family")
         try:
@@ -965,7 +1102,8 @@ def main():
             parser.error(f"invalid --conditional-anchor: {error}")
         if len({case.name for case in args.conditional_anchor}) != len(args.conditional_anchor):
             parser.error("--conditional-anchor names must be unique")
-        min_horizon = max((case.tau for case in args.conditional_anchor), default=12.)
+        seed_horizon = max(case.tau for case in MOTION_SEEDS) if "motion" in (args.conditional_objectives or ()) else 12.
+        min_horizon = max((case.tau for case in args.conditional_anchor), default=seed_horizon)
         if not (min_horizon < args.horizon <= 1000 and (args.de_generations >= 1 or args.conditional_seed_only)
                 and args.conditional_rounds >= 1 and args.de_popsize >= 2 and args.replay >= 0
                 and args.conditional_min_D_squared >= 0):

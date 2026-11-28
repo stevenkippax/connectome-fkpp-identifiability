@@ -724,3 +724,34 @@ Use $r=0.004120355245370179$, $\alpha=(2.531593436850118,2.531671434867502)$, $x
 python scripts/falsify_k2_secant_operator.py --design tie --seed 20261130 --count 3500
 python scripts/falsify_k2_speed_precision.py --dps 40 60
 ```
+
+### 2026-11-28 — The two field norms can agree at a false third match
+
+**FALSIFIED** for the strengthened scalar test that combines both interval signed-work equalities with positive slope and $\|D(u)\|^2=\|D(v)\|^2$ at scan 3. We followed a single upward $Q=0$ event while varying the fitted pair, then solved the sign-bracketed equation $(D(v)-D(u))\cdot(D(v)+D(u))=0$ on that branch. Each solver refitted scan 2, followed the event, solved for the balance and replayed the other solver’s resulting parameter. The common slope defect $J=Q'-\|D(u)\|^2$ remained negative. The full vector still differs at both balances.
+
+| Elapsed root, DOP853 / Radau | Common $\|D\|^2$ | $Q'/\|D\|^2$ | Common $J$ | Physical state gap |
+| --- | ---: | ---: | ---: | ---: |
+| 14.50280977411562 / 14.50280977504733 | $4.39839125\,10^{-6}$ | 0.996768455910 | $-1.42135953\,10^{-8}$ | $3.71364309\,10^{-5}$ |
+| 15.83911992935676 / 15.83911992990040 | $4.08206592\,10^{-6}$ | 0.990913133049 | $-3.70931899\,10^{-8}$ | $4.92644727\,10^{-5}$ |
+
+For the first row $(r,s)=(0.001063754186009015,0.002279532018807257)$, $\alpha_1=(3.6155304291387362,0.5161882084983136)$, $\alpha_2=(3.616720827608118,0.4910732736352019)$ and $u(0)=(0.007044117132538892,0.0020002282907717345)$. For the second, $(r,s)=(0.0012117974002672537,0.0024805289577671634)$, $\alpha_1=(4.189896535530241,0.39213656451123996)$, $\alpha_2=(4.191112954999439,0.3749068587275165)$ and $u(0)=(0.008621885334747167,0.005492650297596402)$. These are printed approximations to the continuous balance roots along the two fixed parameter paths in the script. The raw field-square differences at opposite ends of the path brackets were $+1.51665\,10^{-12},-7.88561\,10^{-13}$ and $-3.24010\,10^{-12},+7.92851\,10^{-12}$, respectively. The relative imbalance at the roots was below $2.5\,10^{-15}$ under DOP853 ($10^{-12}/10^{-14}$) and Radau ($10^{-13}/10^{-15}$).
+
+```sh
+python scripts/falsify_k2_work_balance.py --edge projection
+python scripts/falsify_k2_work_balance.py --edge sharp
+```
+
+### 2026-11-28 — Upward returns while both physical coordinates are moving
+
+Optimizing the smaller node-speed fraction across the two original flows produced a verified upward return above 5% on both flows. Set $(r,s)=(0.005814974893409488,0.008368559083935972)$, $\alpha_1=(0.3939146528397208,0.19328469412721064)$, $u(0)=(0.010476902852837155,0.0012405417675484024)$ and use the scan-2 fit $\alpha_2=(0.3962164955799781,0.17257716796004796)$. The upward return in $[24.02749,24.57045]$ occurred at elapsed $\tau=24.040661195925$ and $24.040661195792$. The DOP853 and Radau state gaps were 0.004372586267857 and 0.004372586267922. At the return the physical velocity pairs were $(0.00273249801,0.05038893570)$ and $(0.00293584719,0.04677604317)$, with slower/faster fractions 5.423% and 6.276%. The minimum across the two paths had been 0.788% in the first optimization round. Here $E_1=E_2=+6.476223145\,10^{-5}$, $J_u=-3.083964782\,10^{-6}$ and $J_v=-3.159818059\,10^{-6}$.
+
+Starting from this pair, six populations optimizing either the slope or the first potential angle resolved 232 upward returns in 504 evaluations. Of these, 23 met the base growth ratio, speed floor and two 5% fractions. All 23 had positive $E_1$ and both $J$ negative. Among the independently replayed eligible finalists, the largest $M_{\min}$ was 0.8097097743, with $(r,s)=(0.003578759538843401,0.005280466768428053)$, $\alpha_1=(0.27682898401312017,0.18002781812811128)$, $\alpha_2=(0.2782559141150906,0.17195508709074606)$ and $u(0)=(0.013600535978905646,0.0024630501369893943)$ at $\tau=33.11021245496$ and $33.11021245499$.
+
+The smallest verified $E_1/(\|\overline F_1\|\|v-u\|)$ was $+0.21894278094$ on both solvers, for $r=0.005487147925807516$, $s=0.007820885243722904$, $\alpha_1=(0.387777560822164,0.25126295625542017)$, $\alpha_2=(0.38985893345564815,0.23445765614815925)$ and $u(0)=(0.012990399635368017,0.0016590852141200375)$. At elapsed $\tau=17.455778351050$ and $17.455778350921$, the physical velocities were $(0.02190423586,0.05471098825)$ and $(0.02189865594,0.05301676345)$. **Numerical PASS** for the strict slope defect and separate potential on these eligible events. This subset has genuine two-coordinate motion.
+
+```sh
+python scripts/falsify_k2_work_slope.py --conditional --conditional-objectives motion --seed 20261130 --horizon 30 --de-generations 1 --de-popsize 2 --conditional-rounds 2 --replay 1
+python scripts/falsify_k2_work_slope.py --conditional --conditional-moderate-motion --conditional-objectives one-sided E1-min --conditional-anchor '{"name":"moving-seed","rho1":0.005814974893409488,"rho2":0.008368559083935972,"alpha1":[0.3939146528397208,0.19328469412721064],"u0":[0.010476902852837155,0.0012405417675484024],"tau":24.0406611958}' --horizon 50 --de-generations 3 --de-popsize 3 --conditional-rounds 3 --seed 20261203 --replay 1
+```
+
+In Track A’s C12a convention the terminal fastest component is labeled 1. Swapping the two labels on the increasing high-precision speed-tie orbit reported above puts it in **Branch II**, with $\alpha_0=2.531671434867502>\alpha_1=2.531593436850118$ and $x_0(t_*)>x_1(t_*)$.
