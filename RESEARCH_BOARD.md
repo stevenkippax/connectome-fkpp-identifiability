@@ -755,3 +755,20 @@ python scripts/falsify_k2_work_slope.py --conditional --conditional-moderate-mot
 ```
 
 In Track A’s C12a convention the terminal fastest component is labeled 1. Swapping the two labels on the increasing high-precision speed-tie orbit reported above puts it in **Branch II**, with $\alpha_0=2.531671434867502>\alpha_1=2.531593436850118$ and $x_0(t_*)>x_1(t_*)$.
+
+### 2026-11-28 — Orientation of the two known decreasing geometric returns
+
+We checked the sign convention in Track A’s clock-lag identity on the two named decreasing paths. In the normalized chart $\delta_0>\delta_1>0$, set $q=x_1$ and $y(q)=v_0(q)-u_0(q)$ at equal values of $q$, allowing the clocks to differ. **Both examples have $W_A<0$ at scan 2 and $y<0$ inside the loop.** They therefore lie outside the proposed $W_A>0$, $y>0$ hypothesis. Their positive clock lags come from $D_1(u)$ outweighing the negative coupling contribution $s y$ in the numerator $s y+D_1(u)$.
+
+| $(r,s)$ | $W_A$ at scan 2 | Sampled interior $y$ | Sampled $s y+D_1(u)$ | $t_v-t_u$, DOP853 / Radau |
+| --- | ---: | ---: | ---: | ---: |
+| $(0.17547888270240236,0.610846949612748)$ | $-7.2118813964\,10^{-4}$ | $[-4.0713\,10^{-4},-4.1120\,10^{-6}]$ | $[0.01379179,0.03533301]$ | $+0.619345949871$ / $+0.619345949682$ |
+| $(0.001,1)$ | $-2.537277\,10^{-13}$ | $[-3.9709\,10^{-9},-4.3140\,10^{-11}]$ | $[0.0001527713,0.0002454968]$ | $+0.543028902558$ / $+0.543028816494$ |
+
+For the first case $\alpha_1=(-0.8200660799064746,0.22245347319900513)$, $\alpha_2=(-1.740476492567676,1.7056372676985352)$ and $u(0)=(0.4118196202660086,0.8596866209374964)$. Radau found the return at elapsed times $(t_u,t_v)=(0.6283073304501,1.247653280132)$ and state $(0.2594939032842,0.7740896533645)$. For the second, $\alpha_1=(-0.004673303518220132,0.0012901478313133482)$, $\alpha_2=(-2.3431531690049483,3.2024624791294474)$ and $u(0)=(0.30837509244712935,0.8072339605974098)$. Its Radau times were $(0.2394317404840,0.7824605569776)$ and state $(0.3077588635920,0.8068645112870)$. One return was sign-bracketed in each 480-point phase audit. An earlier unresolved tangency is possible.
+
+The two solvers used original unreset IVPs at $10^{-12}/10^{-14}$ and $10^{-13}/10^{-15}$. On each, all 320 interior phase probes had $y<0$. All 322 probes of the complete direct and logit integration-by-parts integrands were positive. In the Radau runs the first and second integrated logit terms were $(+0.627290850632,-0.007944900951)$ and $(+0.543046626173,-0.000017809700)$. Independent quadrature of each identity reproduced the observed lag within $10^{-10}$ on the same solver. The lag sign in the opposite orientation requires a separate test.
+
+```sh
+python scripts/falsify_k2_clock_work.py --samples 320
+```
