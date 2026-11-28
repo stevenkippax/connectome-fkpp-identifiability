@@ -1119,3 +1119,24 @@ The earliest verified event uses $(r,s)=(2.6223557564737976,4.383244622063718)$,
 ```sh
 python -B scripts/falsify_k2_schur_gateway.py --seed 20261224 --count 242 --samples 112 --horizon 20 --finalists 2
 ```
+
+### 2026-11-28 — Testing whether the negative clock density can cancel the whole integral
+
+**Numerical PASS for positive integrated delay on the independently resolved finalists.** The full-interval pointwise sign remains falsified. An optimizer maximized the absolute negative contribution divided by the positive contribution, including designs that moved the return toward the interval of negative density. Of 275 distinct designs, 154 had a qualifying return and 57 had resolved negative mass. All 154 measured lags were positive. The numerical time enclosures for 12 of them included zero. Those 12 do not establish strict positivity.
+
+The highest verified negative-to-positive ratio was 0.003393037707 / 0.003393037712. Use $(r,s)=(0.01061192326376566,0.010693486595593877)$, $\alpha_1=(-2.0728833166885483,1.9387445739068263)$, $u(0)=(0.8790031026504136,0.997419027032005)$ and $\alpha_2=(-2.073001498829475,1.954546852182691)$. In order of increasing common occupancy $q$, the DOP853 signed integrals were $+0.010156097050$ on $[0.994629221838,0.995216705641]$, $-0.00003446990243$ on $[0.995216705641,0.996712561262]$ and $+0.00000291248858$ on $[0.996712561262,0.997966507278]$. The independent clock differences were $+0.0101245396343$ and $+0.0101245396326$. Both numerical time enclosures were contained in $[0.01006008,0.01018900]$.
+
+On the simple negative-$N$ witness $(r,s)=(0.012,0.013)$ above, the node-1 clocks synchronize at $q=0.994048169186$ after the negative-density interval has been traversed. At that point $(g_1(u),g_1(v))=(+0.00364269,+0.00372550)$. The reduced physical numerator $D_1(v)+r(v_0-u_0)$ had a sampled minimum of $+0.0000279209$ from restart to return, and the reduced integral gave $+0.363831168762$. The two restarted lower bounds were $+0.3091137703$ and $+0.3161024863$.
+
+A search of 85 additional designs found 55 qualifying ordered restarts, nine with negative active rival forcing at restart. None put the negative full density after restart or gave a negative reduced numerator there. The closest design used $(r,s)=(0.010127484948960989,0.010558965360876445)$, $\alpha_1=(-1.9524069675062852,1.8267351184164347)$ and $u(0)=(0.8453858954181442,0.9971769044819528)$. Radau placed the lower zero of $N$ at $q=0.995005590759$ and restart at $q=0.994628474095$ with elapsed time 2.68603673. DOP853 and Radau gave $q_{\rm sync}-q_{\rm low}=-0.000377116663$ and a positive endpoint lag of $0.162319643$.
+
+```sh
+python -B scripts/falsify_k2_signed_lag_mass.py --seed 20261225 --count 164 --tune 110 --samples 62 --horizon 12 --finalists 2
+python -B scripts/falsify_k2_restart_density.py --random 4 --local-steps 1 --horizon 12 --samples 104 --replay 1
+```
+
+### 2026-11-28 — Known-time replay of three consecutive common states
+
+The nearly homogeneous double-return controls above give a direct three-scan test with a new initial state. Start both fields at the old scan 2. Multiply $(r,\alpha_1)$ and $(s,\alpha_2)$ by their respective times to the first geometric return. The next two spatially common points would now give a counterexample exactly if the second arrivals also agree in normalized time. Reintegrating the two normalized fields from the same start gave unequal third-scan states at all four tested contrasts.
+
+At $d=0.005$, the new rates are $(0.2802381246066370,0.5604778773645926)$, the initial state is $(0.4722278698253745,0.4709819025895576)$ and the growth vectors are $(-0.5991069738189767,-0.6019093566330448)$ and $(-0.5977064838941484,-0.6033112660810899)$. At $\tau=10.7735933709141$ the physical gap is $(+1.933199725\,10^{-8},+1.923572469\,10^{-8})$. With initial speed 0.21162657 and heterogeneity 0.00404835, the normalized $R_3$ was $4.5984388267\,10^{-7}$ under DOP853, $4.5984388279\,10^{-7}$ under Radau, and $4.5984388280\,10^{-7}$ under physical Taylor at 32 and 48 digits. The normalized clocks differed by $+0.000042385741712$. The same test gave $R_3=0.0008216677710$ at $d=0.2$. The exact parameter construction and fixed-clock replays are in the `calibrated` output of `falsify_k2_clock_precision.py --uniform-gaps .2 .08 .02 .005 --digits 32 48`.

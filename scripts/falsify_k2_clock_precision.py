@@ -156,6 +156,26 @@ def uniform_loops(gap_text, digits):
                               incremental_lag=lag-previous_lag, phase_endpoints=signs,
                               ordered_physical_state=state, original_defect=difference))
             previous_clocks, previous_lag = clocks, lag
+        t1u, t1v = loops[0]["clocks"]
+        t2u, t2v = loops[1]["clocks"]
+        r_new, s_new = r*t1u, s*t1v
+        a_new, b_new = tuple(t1u*ai for ai in a), tuple(t1v*bi for bi in b)
+        times = (t2u/t1u, t2v/t1v)
+        # Reuse the first common traversal as the unit time of each field.
+        # Reintegrate both normalized fields from the very same physical state.
+        second_u, second_v = taylor_flow(u2,r_new,a_new,1), taylor_flow(u2,s_new,b_new,1)
+        third_u, third_v = taylor_flow(u2,r_new,a_new,times[0]), taylor_flow(u2,s_new,b_new,times[0])
+        scan2_residual = _inf(tuple(v-u for u,v in zip(second_u,second_v)))
+        scan3_gap = tuple(v-u for u,v in zip(third_u,third_v))
+        speed = mp.hypot(*_velocity(u2,r_new,a_new))
+        if scan2_residual > goal or not (0 < r_new < s_new and min(times)>1):
+            raise ArithmeticError("first-traversal time normalization failed")
+        calibrated = dict(rho1=r_new,rho2=s_new,alpha1=a_new,alpha2=b_new,u0=u2,
+                          tau=times[0]-1,original_scan2_residual=scan2_residual,third_clocks=times,
+                          third_clock_difference=times[1]-times[0],third_state_gap=scan3_gap,
+                          third_gap_norm=mp.hypot(*scan3_gap),initial_speed=speed,
+                          initial_heterogeneity=abs(u2[0]-u2[1])+abs(a_new[0]-a_new[1]),
+                          R3=mp.hypot(*scan3_gap)/(max(speed, mp.mpf("1e-6"))*min(1,times[0]-1)*(s_new-r_new)))
 
         def decimal(value):
             if isinstance(value, dict):
@@ -166,7 +186,7 @@ def uniform_loops(gap_text, digits):
 
         return dict(logit_gap=gap_text, digits=digits, node_order=order, **decimal(dict(
             rho1=r, rho2=s, alpha1=a, alpha2=b, u0=start, scan2_defect=defect,
-            ordered_delta=ordered(delta), scan2_g=g, loops=loops)))
+            ordered_delta=ordered(delta), scan2_g=g, loops=loops, calibrated=calibrated)))
 
 
 def replay(fraction, digits, *, gap_factor=False):
