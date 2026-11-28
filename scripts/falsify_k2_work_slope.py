@@ -405,7 +405,7 @@ def main():
     modes.add_argument("--stored", help="work/continuation-round1.jsonl or compatible continuation artifact")
     modes.add_argument("--broad", action="store_true", help="independent C7b, C8 and mixed-rank families")
     modes.add_argument("--regime-input", help="stored Regime A matched-design JSONL")
-    modes.add_argument("--case", help="JSON AttackCase to refit from its original initial state")
+    modes.add_argument("--case", help="refit the original IVPs at the selected case time, or use --bracket for a Q root")
     parser.add_argument("--bracket", nargs=2, type=float, metavar=("LOW", "HIGH"), help="elapsed Q-root bracket for --case")
     parser.add_argument("--count", type=int, default=60, help="new seeds per broad family")
     parser.add_argument("--seed", type=int, default=20261128)
@@ -430,10 +430,10 @@ def main():
         return
 
     if args.case:
-        if not args.bracket:
-            parser.error("--case requires --bracket")
         case = AttackCase(**json.loads(args.case))
-        emit({"stage": "replay", "case": case._asdict(), "results": _replay(case, {"bracket": args.bracket})})
+        checks = (_replay(case, {"bracket": args.bracket}) if args.bracket
+                  else _replay_q_sample(case,case.tau))
+        emit({"stage": "replay", "case": case._asdict(), "results": checks})
         return
     if args.stored:
         rows, counts = _stored(args.stored)
