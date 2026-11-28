@@ -40,6 +40,8 @@ def emit(row):
 
 
 def extra_cases():
+    yield AttackCase("triple-forcing", .0025, .0035, (11.2, 6.7), (.8, .575), .34)
+    yield AttackCase("triple-forcing-swapped", .0025, .0035, (6.7, 11.2), (.575, .8), .34)
     yield AttackCase("pairing", .24, .27, (-.15, -4.4), (.1, .25), 22.)
     yield AttackCase("parallel-jump", .2, .5, (.75, -.28), (.7, .2), .7)
     yield AttackCase("parallel-reflected", .2, .5, (-.75, .28), (.3, .8), .7)

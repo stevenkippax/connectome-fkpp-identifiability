@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import exp, expm1, log, log1p
+from numbers import Integral
 from typing import Callable
 
 import numpy as np
@@ -184,8 +185,8 @@ def _integrate(rhs, y0, duration, rho, alpha, settings, dense_output, jacobian=N
         raise ValueError("duration must be positive and finite")
     if rho < 0 or not np.isfinite(rho):
         raise ValueError("rho must be nonnegative and finite")
-    if settings.max_rhs_evaluations <= 0:
-        raise ValueError("max_rhs_evaluations must be positive")
+    if not isinstance(settings.max_rhs_evaluations, Integral) or settings.max_rhs_evaluations <= 0:
+        raise ValueError("max_rhs_evaluations must be a positive integer")
     method = _method(settings, duration, rho, alpha)
     alternatives = {"DOP853": "Radau", "Radau": "DOP853"}
     attempts = (method, alternatives[method]) if settings.method == "auto" else (method,)
@@ -235,6 +236,31 @@ def _decode_sensitivity(state, columns):
     return _from_phase(state[2:].reshape((2, columns, *state.shape[1:])))
 
 
+def _restart_origin(phase, rho, alpha):
+    initial_f = _phase_terms(phase)[0]
+    velocity = alpha - rho * initial_f
+    # A large quotient near rest can inject enough subtraction noise to
+    # dominate the small forcing, especially in the variational equation.
+    large_quotient = np.max(np.abs(initial_f)) >= 100
+    near_rest = np.max(np.abs(velocity)) <= 0.1 * np.max(np.abs(alpha))
+    return (phase if large_quotient and near_rest else None), initial_f, _to_phase(velocity)
+
+
+def _restore_origin(state, dense, origin):
+    if origin is None:
+        return state, dense
+
+    def restore(values):
+        values = values.copy()
+        values[:2] += origin.reshape((2,) + (1,) * (values.ndim - 1))
+        return values
+
+    def restored_dense(t):
+        return restore(dense(t))
+
+    return restore(state), restored_dense if dense is not None else None
+
+
 @dataclass(frozen=True)
 class FlowResult:
     z: np.ndarray
@@ -265,18 +291,12 @@ def _flow(rho, alpha, z0, duration, settings, dense_output, columns, alpha_prime
     alpha = _vector(alpha, "alpha")
     x0 = _to_phase(_vector(z0, "z0"))
     alpha_phase = _to_phase(alpha)
-    origin = np.zeros(2)
+    origin = None
     if alpha_prime is not None:
-        initial_f = _phase_terms(x0)[0]
-        initial_velocity = alpha - rho * initial_f
-        # In a near-rest tail a large diffusion quotient can inject enough
-        # subtraction noise to dominate the small constrained forcing.
-        if np.max(np.abs(initial_f)) >= 100 and np.max(np.abs(initial_velocity)) <= 1e-6 * np.max(np.abs(alpha)):
-            origin = x0.copy()
-            initial_forcing = _to_phase(alpha_prime - initial_f)
-            initial_velocity_phase = _to_phase(initial_velocity)
-    centered = bool(np.any(origin))
-    initial = np.concatenate((x0 - origin, np.zeros(2 * columns)))
+        origin, initial_f, initial_velocity_phase = _restart_origin(x0, rho, alpha)
+        initial_forcing = _to_phase(alpha_prime - initial_f)
+    centered = origin is not None
+    initial = np.concatenate((np.zeros(2) if centered else x0, np.zeros(2 * columns)))
     phase_alpha_jacobian = np.array([[1.0, 0.0], [-1.0, 1.0]])
 
     def rhs(_t, state):
@@ -307,15 +327,7 @@ def _flow(rho, alpha, z0, duration, settings, dense_output, columns, alpha_prime
     state, dense, method, nfev = _integrate(
         rhs, initial, duration, rho, alpha, settings, dense_output, jacobian if not columns else None
     )
-    if centered:
-        state[:2] += origin
-        if dense is not None:
-            displacement_at = dense
-
-            def dense(t):
-                values = displacement_at(t)
-                values[:2] += origin.reshape((2,) + (1,) * (values.ndim - 1))
-                return values
+    state, dense = _restore_origin(state, dense, origin)
 
     sensitivity = _decode_sensitivity(state, columns) if columns else None
     return FlowResult(_from_phase(state), sensitivity, _phase_terms(state[:2])[0], method, nfev, dense)
@@ -496,20 +508,31 @@ def solve_pair_tail(
     if not 0 <= rho1 < rho2:
         raise ValueError("paired flow requires 0 <= rho1 < rho2")
     alpha_phase = _to_phase(alpha1)
-    alpha_difference = _to_phase(alpha2 - alpha1)
+    alpha_difference = alpha2 - alpha1
+    alpha_difference_phase = _to_phase(alpha_difference)
     rho_difference = rho2 - rho1
-    initial = np.concatenate((_to_phase(_vector(z_at_one, "z_at_one")), np.zeros(2)))
+    x0 = _to_phase(_vector(z_at_one, "z_at_one"))
+    origin, initial_f, initial_velocity = _restart_origin(x0, rho1, alpha1)
+    initial_forcing = _to_phase(alpha_difference - rho_difference * initial_f)
+    centered = origin is not None
+    initial = np.concatenate((np.zeros(2) if centered else x0, np.zeros(2)))
 
     def rhs(_t, state):
-        phase = state[:2]
-        phase_f = _to_phase(_phase_terms(phase)[0])
+        phase = state[:2] + origin if centered else state[:2]
         phase_f_difference = _to_phase(_f_change(phase, state[2:]))
-        velocity = alpha_phase - rho1 * phase_f
-        difference_velocity = alpha_difference - rho_difference * phase_f - rho2 * phase_f_difference
+        if centered and max(abs(state[0]), abs(state[1])) <= 0.25:
+            change = _to_phase(_f_change(origin, state[:2]))
+            velocity = initial_velocity - rho1 * change
+            forcing = initial_forcing - rho_difference * change
+        else:
+            phase_f = _to_phase(_phase_terms(phase)[0])
+            velocity = alpha_phase - rho1 * phase_f
+            forcing = alpha_difference_phase - rho_difference * phase_f
+        difference_velocity = forcing - rho2 * phase_f_difference
         return np.concatenate((velocity, difference_velocity))
 
     def jacobian(_t, state):
-        phase = state[:2]
+        phase = state[:2] + origin if centered else state[:2]
         _, jac1 = _phase_terms(phase, jacobian=True)
         _, jac2 = _phase_terms(phase + state[2:], jacobian=True)
         return np.block([[-rho1 * jac1, np.zeros((2, 2))], [rho1 * jac1 - rho2 * jac2, -rho2 * jac2]])
@@ -517,6 +540,7 @@ def solve_pair_tail(
     state, dense, method, nfev = _integrate(
         rhs, initial, duration, rho2, np.maximum(np.abs(alpha1), np.abs(alpha2)), settings, dense_output, jacobian
     )
+    state, dense = _restore_origin(state, dense, origin)
     phase = state[:2]
     displacement = state[2:]
     f_base = _phase_terms(phase)[0]
