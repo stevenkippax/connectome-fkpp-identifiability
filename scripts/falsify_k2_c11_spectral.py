@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 from dataclasses import dataclass, replace
+import json
 import math
 
 import numpy as np
@@ -233,6 +234,8 @@ def _axis_sweep(base, count, radius, horizon, samples, records):
                     records.append(near_positive)
                     report.update(root_scout=root_row, positive_side_scout=near_positive,
                                   root_replays=_replay(root_row, root_row["minimum_w1"]))
+                    if near_positive["negative_samples"]:
+                        report["positive_side_replays"] = _replay(near_positive, near_positive["minimum_w1"])
                 except FAILURES as error:
                     report["error"] = str(error)
             emit(report)
@@ -292,7 +295,6 @@ def main():
             and .001 <= args.horizon <= 1000 and args.radius > 0 and args.replay >= 0):
         parser.error("invalid sampling or optimization budget")
     if args.case:
-        import json
         base = Case(**json.loads(args.case))
     else:
         base = SEED
@@ -304,8 +306,17 @@ def main():
         _axis_sweep(base, args.sweep, args.radius, args.horizon, args.samples, records)
     if args.de_generations:
         _population(base, args, records)
+    total = len(records)
+    unique = {}
+    for row in records:
+        case = row["case"]
+        key = (case["rho"], *case["alpha"], *case["u0"], case["tau"])
+        if key not in unique or row["time_samples"] > unique[key]["time_samples"]:
+            unique[key] = row
+    records = list(unique.values())
     negative = [r for r in records if r["negative_samples"]]
-    emit({"stage": "summary", "ordered_beta": len(records), "negative_w1_cases": len(negative),
+    emit({"stage": "summary", "ordered_beta": len(records), "ordered_beta_probes": total,
+          "negative_w1_cases": len(negative),
           "S_nonnegative_negative_w1_cases": sum(r["S"] >= 0 for r in negative),
           "above_occupancy_threshold_negative_w1_cases": sum(r["max_z_negative"]["max_z"] > Z_LIMIT for r in negative),
           "low_wall_stable_negative_w1_cases": sum(r["low_wall_stable"] for r in negative)})

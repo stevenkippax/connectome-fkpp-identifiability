@@ -820,3 +820,66 @@ python scripts/falsify_k2_phase_clock.py --family c7b --span .62 --steps 12 --ra
 python scripts/falsify_k2_phase_clock.py --family mixed035 --span .62 --steps 12 --random-directions 20 --seed 20261130
 python scripts/falsify_k2_phase_clock.py --family mixed020 --span .62 --steps 12 --random-directions 20 --seed 20261130
 ```
+
+### 2026-11-28 — Both forcing-order shortcuts fail at the first synchronous node return
+
+**FALSIFIED** for both proposed time orderings in the remaining decreasing $K_2$ case. Let $t_1$ here denote elapsed time from scan 2 to the first later zero of $v_1(t)-u_1(t)$. Write $g^u=D_1(u)/p_1(u)$ and $g^v=D_1(v)/p_1(v)$, using the same physical field difference $D=F_2-F_1$ on the two orbits. Let $t_g^u,t_g^v$ be their first upward zeros. A positive rescaling of either forcing preserves its zero and sign. Each pair below starts in the normalized positive-orientation sector with $g_1<0$ and both coordinates decreasing.
+
+| Case | $t_g^v$ | $t_1$ | $t_g^u$ | $(g^u,g^v)$ at $t_1$ | $v_0(t_1)-u_0(t_1)$ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 066 | 0.6809097120 | 0.6911773525 | 0.9341515206 | $(−0.11285045,+0.00295352)$ | +0.019433704 |
+| 066, diffusion gap $\times1.4$ | 0.5155190733 | 0.5343831350 | 0.8046477975 | $(−0.16224662,+0.00672258)$ | +0.018191328 |
+| 066, diffusion gap $\times0.85$, base $\alpha_0+0.035$ | 0.8230326767 | 0.8112592430 | 1.0702062665 | $(−0.10015925,−0.00286813)$ | +0.020267490 |
+| Second component below | 0.2742679815 | 0.3337767974 | 0.3044182178 | $(+0.00390990,+0.00657852)$ | +0.000162169 |
+
+For the third row, retain $r=0.20698085790874357$ and $x(0)=(0.8880293188187148,0.973394772619053)$ from 066. Set $s=r+0.85(0.43624475269900187-r)$, $\alpha_1=(-1.6924339242616044+0.035,2.163859997355937)$. The scan-2 shot gives $\alpha_2=(-1.8894057308991088,4.724749542262967)$. The logit forcing on the rival at $t_1$ was $-0.00286812564097$ in DOP853 and $-0.00286812563998$ in Radau. The physical derivative of the node-1 gap was positive, $+0.004078548570$. At the same diffusion gap, changing the base growth offset from 0 to 0.035 takes $g^v(t_1)$ from $+0.00093912537$ to $-0.00286812564$. The independent offset roots were 0.008828462264 and 0.008828462164. Even at equality, the node-0 gap was $+0.01970638$. All four rows retained a resolved node-0 gap at the first node-1 return. No node-0 downward crossing was resolved through elapsed time 12. These orderings give no C0 counterexample.
+
+```sh
+python -B scripts/falsify_k2_pocket_clock_zero.py --factors 1 1.4 --samples 320
+python -B scripts/falsify_k2_pocket_clock_zero.py --factors .85 --alpha0-offset .035 --samples 320
+python -B scripts/falsify_k2_pocket_clock_zero.py --case second-pocket --samples 320
+```
+
+### 2026-11-28 — A second geometric component with near-equal positive growth offsets
+
+**FALSIFIED** for excluding the geometric return or a negative endpoint $W_A$ when $1.01\le\delta_0/\delta_1\le1.2$. The same admissible pair exhibits both phenomena. Set $(r,s)=(0.1312650517428685,0.1785491357164557)$, $\alpha_1=(-4.676307636654071,2.1290599034980984)$ and $x(0)=(0.0012727163835445131,0.011617056788524831)$. The original scan-2 shot gives $\alpha_2=(-6.999521190536936,2.1771315723500066)$. The coordinates below use the decreasing chart obtained by interchanging the nodes and replacing $x$ with $1-x$. There $\delta=(0.52848487216,0.46957283801)$, $\delta_0/\delta_1=1.12545877738$, $(p_0,p_1)=(0.07335581,0.00157492)$, the raw scan-2 logit forcing is $(+0.00229107,-0.02255028)$, and $W_A=+0.03607063$.
+
+| Independent original IVP | Base arrival | Rival arrival | Rival minus base | $W_A$ at intersection |
+| --- | ---: | ---: | ---: | ---: |
+| DOP853, $10^{-12}/10^{-14}$ | 0.439005071177864 | 0.440042229115552 | +0.001037157937689 | −0.0189485457911 |
+| Radau, $10^{-13}/10^{-15}$ | 0.439005071172030 | 0.440042229109711 | +0.001037157937681 | −0.0189485457899 |
+
+The intersection is at $(0.82862522016,0.99654096727)$ in the decreasing chart and has signed tangent determinant divided by the product of the two speeds $-0.00016115344$. The return bracket under both original fits gives the numerical lag interval $[0.00103534,0.00103897]$. The common node-1 clock returns earlier at 0.333776797420 with a positive node-0 mismatch.
+
+For the independent endpoint test define $\psi(x)=x^2/2-x^3/3$, $\Psi(x)=\sum_i\delta_i\psi(x_i)$ and let $U(c)$ be the point on the base trajectory with $\Psi=c$. The two stable interior equilibria are $u^*=(0.05992633912,0.97365742288)$ and $v^*=(0.07992353730,0.97657888144)$, with largest Jacobian eigenvalues $-1.9984280,-2.0010982$. At $c_*=\Psi(v^*)=0.0797333428331$, the base reaches $U(c_*)=(0.08047263049,0.97466226609)$ at elapsed $3.09069145513$. The two solvers give $W_A(U(c_*))=-0.214431466481,-0.214431466444$ and $v^*_0-U_0(c_*)=-0.0005490931883$. Of 432 optimization evaluations, 256 had an eligible section and 92 also met the specified ratio band. All 92 had negative endpoint $W_A$. Counts include repeat evaluations. The later geometric intersection above was measured directly with separate clocks.
+
+In the earlier 066 family, 440 clock-continuation checkpoints all gave positive lag. The closest of 411 checkpoints meeting the ordered growth, signed forcing, variance and orientation conditions had $(r,s)=(0.27369705624332413,0.5387911221277814)$, $\alpha_1=(-2.1888513426321237,2.8122323148916766)$, $\alpha_2=(-2.5305189125626315,6.567506422966286)$ and $x(0)=(0.8880293188187149,0.973394772619053)$. Original-IVP lag was $+0.049691016494$ and $+0.049691016503$. The overall minimum in the 440-point run, $+0.0023290245$, had positive small forcing at scan 2.
+
+```sh
+python -B scripts/falsify_k2_equilibrium_section.py --horizon 14 --seed 20261130 --de-generations 7 --de-rounds 3 --de-popsize 3 --verify 2
+python -B scripts/falsify_k2_lag_sign.py --case '{"name":"second-pocket","rho1":0.1312650517428685,"rho2":0.1785491357164557,"alpha1":[-4.676307636654071,2.1290599034980984],"u0":[0.0012727163835445131,0.011617056788524831],"tau":14}' --samples 160 --verify 1
+python -B scripts/falsify_k2_phase_clock.py --family upward-pocket --span .62 --steps 12 --random-directions 20 --seed 20261130
+```
+
+### 2026-11-28 — Testing the sign of the clock density itself
+
+In the 066 component, 164 of 246 designs produced a qualifying positive-gap first geometric loop. **Numerical PASS** for positivity of the full logit integration-by-parts density on 12,136 sampled points there. With $(r,s)=(0.17704901928086442,0.29169571822911944)$, $\alpha_1=(-1.9520649998273327,2.126557489066577)$, $\alpha_2=(-2.091344139997027,3.88936061987229)$ and $x(0)=(0.9023303793057291,0.9754341116147821)$ the smallest replayed normalized density was $+0.747613569903$ and $+0.747613569901$. At $q=x_1=0.96489336637$ the two terms were $+2.35512132,+0.82819969$ and their combined scale was 4.25797649. The geometric lag was $+0.9835013670$ and $+0.9835013689$.
+
+The relevant extremum for the Prover's ratio test is the maximum of $Y(q)=\operatorname{logit}v_0(q)-\operatorname{logit}u_0(q)$ at a common $q$. At that maximum $W_A(v)/[\kappa W_A(u)]$, with $\kappa=r/s$, was 0.860056098 on 066, 0.828080705 on its $\times1.4$ sibling and between 0.90325 and 0.90861 on four density finalists. All six had a positive first density term and positive scan-2 logit accelerations in both rival coordinates. The second component above comes closer. At $q=0.997778204901$ its peak ratio was 0.997959094061, and the two density terms were $+0.50991913,+0.00575693$. These are finite-search results on separate components.
+
+```sh
+python -B scripts/falsify_k2_clock_density.py --count 156 --tune 88 --samples 56 --finalists 4 --seed 20261210
+```
+
+### 2026-11-28 — C11′ occupancy threshold and spectral sign
+
+**FALSIFIED** for interpreting Track A's empirical cutoff $\max_i z_i\le-3.86$ as necessary for a negative $w_1$ when $0<\beta_0<\beta_1$. Take $\rho=0.6494497778223819$, $\alpha=(-0.8658664353962865,-2.71851285412865)$, $x(0)=(0.12279051705100864,0.899026434151871)$ and elapsed $\tau=1.8031864638088342$. Then $\beta=(0.15630286762,3.42728460160)$, $w_1=-0.03843330035374$ (DOP853) and $-0.03843330035387$ (Radau), while $\max_i z_i=-3.764639735109$. Each solver independently refitted the constrained sensitivity and was replayed at both $10^{-12}/10^{-14}$ and $10^{-13}/10^{-15}$.
+
+**Numerical PASS** for the separate spectral necessity $S=\lambda_{\max}(-\rho L+\operatorname{diag}\alpha)+\pi\cdot\beta<0$, where $\pi_i$ is the square of the normalized positive Perron eigenvector coordinate. This witness has $S=-0.857687647113$. In two searches (287 and 319 distinct ordered cases within their respective searches), all 144 and 162 cases with a resolved negative $w_1$ had $S<0$ and a stable low-wall linearization. Distinct counts across the two searches can overlap.
+
+In an independent C12a check, 620 designs in each of the two proposed nonmonotone branches produced no orbit meeting all branch hypotheses. Targeted backward tie designs produced seven NM1 and 44 NM2 controls with the requested speed switch, all with the wrong terminal contrast. These counts give no test of the chord ratio inside either empty sampled subset.
+
+```sh
+python -B scripts/falsify_k2_c11_spectral.py --sweep 13 --de-generations 4 --de-popsize 3 --horizon 100 --samples 100 --replay 2 --seed 20261130
+python -B scripts/falsify_k2_nonmonotone_chord.py --count 1240 --tune 0 --seed 20261208
+```
