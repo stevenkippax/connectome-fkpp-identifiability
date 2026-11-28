@@ -106,6 +106,69 @@ def _inverse_node1(orbits, fields, clocks, x, goal):
     return states[1][0]-states[0][0], tuple(times)
 
 
+def uniform_loops(gap_text, digits):
+    """Replay two consecutive common points on one nearly homogeneous pair."""
+    with mp.workdps(digits+12):
+        d = mp.mpf(gap_text)
+        if not 0 < d <= mp.mpf(".25"):
+            raise ValueError("use initial logit gaps in (0,.25]")
+        r, s, q, k = map(mp.mpf, (".7", "1.4", ".8", "-.045"))
+        center = mp.log(q/(1-q))
+        start = tuple(1/(1+mp.exp(-center-sign*d/2)) for sign in (1, -1))
+        a = tuple(mp.mpf("-1.5")+r*(x-start[1-i])/(x*(1-x))+sign*k*d**3
+                  for i, (x, sign) in enumerate(zip(start, (1, -1))))
+        goal = mp.power(10, -digits+3)
+        b, u2, v2, defect = _shot(start, r, s, a, goal)
+        delta = tuple(r/s*bi-ai for ai, bi in zip(a, b))
+        order = sorted((0, 1), key=lambda i: delta[i], reverse=True)
+
+        def ordered(values):
+            return tuple(values[i] for i in order)
+
+        def tail(initial, rho, growth):
+            @lru_cache(maxsize=64)
+            def path(t):
+                return ordered(taylor_flow(initial, rho, growth, t))
+            return path
+
+        orbits = (tail(u2, r, a), tail(v2, s, b))
+        fields = (lambda x: _velocity(x, r, ordered(a)), lambda x: _velocity(x, s, ordered(b)))
+        scan = ordered(u2)
+        scan_f = tuple(field(scan) for field in fields)
+        g = tuple((y-x)/(q0*(1-q0)) for q0, x, y in zip(scan, *scan_f))
+        previous_lag = mp.mpf(0)
+        previous_clocks = (mp.mpf(0), mp.mpf(0))
+        loops = []
+        for time, correction in ((".402", ".047"), ("4.72", "1.23")):
+            guess = mp.mpf(time)
+            clocks, _ = _clocks(orbits, fields, (guess, guess+mp.mpf(correction)*d**2), goal)
+            state = orbits[0](clocks[0])
+            u = ordered(taylor_flow(start, r, a, 1+clocks[0]))
+            v = ordered(taylor_flow(start, s, b, 1+clocks[1]))
+            difference = _inf(tuple(y-x for x, y in zip(u, v)))
+            width = min((scan[1]-state[1])/1000, state[1]/10000)
+            signs = tuple(_inverse_node1(orbits, fields, clocks, state[1]+side*width, goal)[0]
+                          for side in (1, -1))
+            if difference > goal or signs[0]*signs[1] >= 0 or min(t-t0 for t,t0 in zip(clocks,previous_clocks)) <= 0:
+                raise ArithmeticError("unresolved original geometric return or phase bracket")
+            lag = clocks[1]-clocks[0]
+            loops.append(dict(clocks=clocks, lag=lag, lag_over_squared_gap=lag/d**2,
+                              incremental_lag=lag-previous_lag, phase_endpoints=signs,
+                              ordered_physical_state=state, original_defect=difference))
+            previous_clocks, previous_lag = clocks, lag
+
+        def decimal(value):
+            if isinstance(value, dict):
+                return {key:decimal(v) for key, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [decimal(v) for v in value]
+            return mp.nstr(value, digits)
+
+        return dict(logit_gap=gap_text, digits=digits, node_order=order, **decimal(dict(
+            rho1=r, rho2=s, alpha1=a, alpha2=b, u0=start, scan2_defect=defect,
+            ordered_delta=ordered(delta), scan2_g=g, loops=loops)))
+
+
 def replay(fraction, digits, *, gap_factor=False):
     with mp.workdps(digits+12):
         r,s,a,guess = _diffusion_gap(fraction) if gap_factor else _input(fraction)
@@ -211,10 +274,16 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--fractions",nargs="+",help="endpoint and/or exact ray fractions")
     modes.add_argument("--gap-factors",nargs="+",help="shrink only s-r on the second-pocket reference")
+    modes.add_argument("--uniform-gaps",nargs="+",help="initial logit gaps for the fixed-rate, two-return control")
     parser.add_argument("--digits",type=int,nargs="+",default=(32,48))
     args = parser.parse_args()
     if any(digits < 28 or digits > 100 for digits in args.digits):
         parser.error("use 28–100 requested decimal digits")
+    if args.uniform_gaps:
+        for gap in args.uniform_gaps:
+            for digits in args.digits:
+                print(json.dumps(uniform_loops(gap,digits)),flush=True)
+        return
     for fraction in args.gap_factors or args.fractions or ("endpoint",):
         results = []
         for digits in args.digits:

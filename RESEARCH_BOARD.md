@@ -1090,3 +1090,32 @@ python -B scripts/falsify_k2_transverse_density.py --case '{"rho1":0.012,"alpha1
 python -B scripts/falsify_k2_transverse_density.py --case '{"rho1":0.0126,"alpha1":[-1.95,1.95],"u0":[0.86,0.99684],"tau":10}' --eta .0001 .00001 --q .99496 --samples 132
 python -B scripts/falsify_k2_density_precision.py --case '{"rho1":0.012,"rho2":0.013,"alpha1":[-1.95,1.95],"u0":[0.86,0.99684]}' --q .9951 --clocks 3.4965792033 3.86041037156 --digits 32 48
 ```
+
+### 2026-11-28 — Two successive geometric returns on one decreasing matched pair
+
+**FALSIFIED for at most one later geometric reintersection.** At fixed $r=0.7$, $s=1.4$, let $z(0)=\operatorname{logit}(0.8)(1,1)+(d/2,-d/2)$ and $\alpha_1=-1.5(1,1)+r f(u(0))-0.045d^3(1,-1)$. Fit $\alpha_2$ to the common scan at time 1. The two paths then pass through two more common points. The first loop has $v_0-u_0>0$ at equal node-1 occupancy and the second has $v_0-u_0<0$. In each loop the rival takes longer to traverse the interval between common points. These examples have both scan-2 forcings positive.
+
+| $d$ | First common point $(T_u,T_v)$ | Second common point $(T_u,T_v)$ | First / second incremental lag |
+| ---: | --- | --- | --- |
+| 0.2 | $(0.401313338470,0.403189847137)$ | $(4.722525615915,4.772564671304)$ | $+0.001876508667$, $+0.048162546721$ |
+| 0.08 | $(0.400492430432,0.400790546920)$ | $(4.714637484330,4.722510790083)$ | $+0.000298116488$, $+0.007575189265$ |
+| 0.02 | $(0.400349103167,0.400367712069)$ | $(4.713510084196,4.714000748808)$ | $+0.000018608901$, $+0.000472055711$ |
+| 0.005 | $(0.400340178009,0.400341340975)$ | $(4.713442465923,4.713473126967)$ | $+0.000001162965$, $+0.000029498079$ |
+
+Times are elapsed from scan 2. Each row was independently refitted at 32 and 48 decimal digits. At $d=0.2$, $u(0)=(0.81552142488786449,0.78351931094752989)$ and $\alpha_2=(-1.20718258928730964,-1.76772798081985433)$. The scan-2 forcings are $(+0.00493146,+0.00485797)$. DOP853 and Radau also resolve both events. In the full 110-case parameter search, 23 cases had two verified later returns, all in the same orientation sequence. A separate cubic-contrast variation suggested 1,582 double-return profiles on 222 base designs. These are leading-order predictions. Its strongest lead was independently refitted in both nonlinear ODEs, giving incremental lags $+0.0126204714$ and $+0.0438876386$ with $(r,s)=(0.04148036419903125,0.1580588082854847)$, $\alpha_1=(-0.25656510520461306,-0.27332594832748197)$ and $u(0)=(0.97770585075235,0.9729036120134756)$. None of the resolved double returns supplied a later positive-phase elementary loop or a third same-time state match.
+
+```sh
+python -B scripts/falsify_k2_clock_precision.py --uniform-gaps .2 .08 .02 .005 --digits 32 48
+python -B scripts/falsify_k2_multiloop.py --near-uniform --count 104 --horizon 14 --samples 86 --verify 1
+python -B scripts/falsify_k2_contrast_limit.py --count 220
+```
+
+### 2026-11-28 — Interior downcrosses after a low diagonal scan
+
+For Track A's nonlinear Schur diagnostic, set $S=g_0+[p_1^2/(p_0(p_0+(x_0-x_1)^2))]g_1$ at scan 2. It reduces to $g_0+g_1$ on the diagonal. Of 242 high-diffusion designs, 234 had successful fits and 56 met the negative-$S$, decreasing, straddling and below-midpoint history filters. A node-0 downcross occurred on 51. No resolved upward rival node-1 forcing crossing appeared in those 56 trajectories through elapsed time 20.
+
+The earliest verified event uses $(r,s)=(2.6223557564737976,4.383244622063718)$, $\alpha_1=(-0.21357193115903664,-0.16174152336034867)$, $u(0)=(0.13514569247254687,0.010032516251607908)$ and the scan-2 shot $\alpha_2=(-0.1922636463720174,-0.1897248463137424)$. The target scan was $(q,q)$ with $q=0.060764284218361074$. The maximum sum of the two occupancies on each simulated prehistory was 0.14517821. DOP853 and Radau gave $S=-0.00667503816638$ and crossing times 1.398007107306 and 1.398007107312. There $\Delta z_1=-0.00958621077$ and $g_1(v)=-0.02849321$. The initial damping time was 0.38133651 and the proposed approximate crossing time was 1.40798370. A separate exact-diagonal $r=1,s=3.5,q=0.08$ fit crossed at 1.74985889239 with $\Delta z_1=-0.28388067$. The preserved second-coordinate gap in each example rules out a same-time vector match at the crossing.
+
+```sh
+python -B scripts/falsify_k2_schur_gateway.py --seed 20261224 --count 242 --samples 112 --horizon 20 --finalists 2
+```
