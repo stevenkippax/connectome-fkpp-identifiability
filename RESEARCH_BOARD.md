@@ -417,7 +417,7 @@ The scan-2 occupancy defects were below $2.44\,10^{-38}$ and the scan-3 mean def
 ```sh
 python scripts/falsify_k2_contrast_time.py --match mean --only rank-reversal-after-match --bracket .3418409090909091 .35366648056805
 python scripts/falsify_k2_stiff_match.py --c8 --eta .02 .15 .8 --A-samples 9 --A-span 6 --verify 4
-python scripts/falsify_k2_stiff_match.py --c8 --only both-low --eta .02 --verify 0 --taylor 36
+python scripts/falsify_k2_stiff_match.py --c8 --only both-low --eta .02 --verify 2 --taylor 36
 python scripts/falsify_k2_stiff_match.py --rho 24 --tau .001 --b=-.25 --taylor 36
 ```
 
@@ -452,4 +452,37 @@ python scripts/falsify_k2_kernel_corners.py --double-flip --count 650
 python scripts/falsify_k2_kernel.py --digits 50 --only near-exclusion-uniform --tau .031538699874895236
 python scripts/falsify_k2_kernel_deficit.py
 python scripts/falsify_k2_kernel_switch.py --witness same-sector
+```
+
+### 2026-11-28 — Signs of the fitted rates and two independent singular transfers
+
+**The finite determinant fails in the strict same-sign regime too.** Keep $(\rho_1,\rho_2,u(0))=(0.3,0.375,(0.006,0.000027))$ and change $\alpha_1$ to $(0.45,1.55)$. The scan-2 shot is $\alpha_2=(0.50205336996846,1.2524644101686)$, so $\delta=(-0.0483573040252,-0.548028471865)$. At scan 2 the base logit velocities are $(0.3083152240,1.8157766890)$ and the second velocities are $(0.3249474000,1.5846852715)$. Reflection and node exchange give the convention $\delta_0\ge\delta_1>0$ with decreasing paths. At $\tau=4.8$, the two independent determinants are $-0.0148573470598214$ and $-0.0148573470598540$, with logit gap $(-0.48934946537,-1.11568712753)$. DOP853 used `1e-12/1e-14` and Radau used `1e-13/1e-15`. The largest scan-2 logit defect was $2.92\,10^{-13}$. A two-parameter growth sweep located 181 determinant roots on 151 fitted pairs. It found 58 pairs with strictly same-sign $\delta$ and a negative determinant.
+
+All nine mixed-sign negative determinants in the previous 120-case survey occur with opposite scan-2 velocities on both paths. In the rounded $(-1.08,1.55)$ example these velocities are $(-0.97306720,1.47108231)$ and $(-0.91589651,1.22641998)$. The first coordinate turns upward at **absolute** times 1.64333891317 and 1.64784248086. The two determinant roots were reproduced at elapsed times 1.670015565484 / 1.670015565485 and 8.991073625717 / 8.991073625718 with DOP853 / Radau. The angles between the actual $\delta$ and the null lines are 71.2143° and 61.3577°.
+
+**The alternative physical-coordinate determinant is FALSIFIED independently.** For $D=v-u$, the exact secant matrix is $H=-\rho_2L+\operatorname{diag}(\alpha_2(1-u-v))$. On each interval integrate $K'=HK+\operatorname{diag}(p(u))$, $J'=HJ+V$, and $V'=DF_1(u)V$, starting at $(K,J,V)=(0,0,I)$. Eliminating the fitted parameter difference gives $D(1+\tau)=(\rho_2/\rho_1-1)M\dot u(0)$, with $M=J_{\rm late}V_{\rm early}-K_{\rm late}K_{\rm early}^{-1}J_{\rm early}$ at an exact scan-2 match.
+
+For the physical witness take $(\rho_1,\rho_2)=(0.5498745759742517,0.6873432199678147)$, $\alpha_1=(-8.984213743209413,12.282688951518093)$, $u(0)=(0.006631044840832465,0.000043234008864593514)$ and fitted $\alpha_2=(-12.087877508731843,12.670428345947757)$.
+
+| Solver | $\det M$ at $\tau=0.138748521494594$ | $\det M$ at $\tau=0.160406860450694$ | Determinant zero |
+| --- | ---: | ---: | ---: |
+| DOP853, `1e-12/1e-14` | $-2.71154101437\,10^{-5}$ | $+3.87378557784\,10^{-5}$ | 0.148008579502 |
+| Radau, `1e-13/1e-15` | $-2.71154101393\,10^{-5}$ | $+3.87378557838\,10^{-5}$ | 0.148008579498 |
+
+At the root $\dot u(0)=(-0.0628021512112,0.00415347661229)$ lies 2.29027° from the null line. The scan-3 occupancy gap is $(-0.002626087456,-0.007210408257)$. The transfer identity defect is $3.05\,10^{-15}$ with the residual of the unreset scan-2 shot included. Of 2,400 elapsed-time probes on 120 actual paths, two paths had such a sign transition. In 53 nearby resolved crossings the smallest angle was 1.73255°, with physical state gap $(-0.00372448,-0.00978281)$. The physical determinant stayed positive on the ten tested times of the rounded logit-determinant counterexample.
+
+```sh
+python scripts/falsify_k2_finite_kernel.py --case '{"name":"same-sign","rho1":0.3,"rho2":0.375,"alpha1":[0.45,1.55],"u0":[0.006,0.000027],"tau":4.8}' --replay --order 12
+python scripts/falsify_k2_physical_transfer.py --physical-det-witness
+python scripts/falsify_k2_physical_transfer.py --double-flip 120 --scan-all
+```
+
+A separate finite speed inequality survived 1,693 valid same-sign fits out of 2,800 attempts. It asks whether $(1-\kappa)\|\dot z^{(2)}(1)\|_\infty<\|\delta\|_\infty$. Another 125 valid fits had mixed-sign $\delta$ and also satisfied it. For the closest same-sign case set $(\rho_1,\rho_2)=(17.176857659656648,17.178746854870212)$, $\alpha_1=(1.3028860270914988,1.6001026197907446)$, $u(0)=(0.001082507161971571,0.0009050907098237571)$, $\alpha_2=(1.30286961202099,1.60011889406144)$ and $\tau=1$. The margin $\|\delta\|_\infty-(1-\kappa)\|\dot z^{(2)}(1)\|_\infty$ is $2.95130\,10^{-10}$ and $2.95147\,10^{-10}$ in independent DOP853 and Radau refits. An independent inverse search fixed the scan-2 state and velocity and traced the implied initial state with $\rho$. Across 94 charts, 2,565 accepted backward integrations gave no transverse self-intersection of that curve.
+
+The clock-lag search found 34 transverse phase intersections among 220 fitted pairs. All lags were positive. Twenty-nine intersecting pairs also reversed node rank. The smallest lag used $(\rho_1,\rho_2)=(0.06261202924179192,0.8966794900401263)$, $\alpha_1=(0.24752973041247267,-0.19306081150062523)$, $u(0)=(0.6452906787879181,0.5218466498766894)$ and $\alpha_2=(0.9271569305969004,-0.7877617135440677)$. The common state is reached at elapsed times 0.01503079687 and 0.04528737751. Their difference is +0.03025658064 and +0.03025658056 in the independent solves. Of 58 aligned increasing pairs approaching the stable upper wall, none had a resolved transverse return. Clock equality and C0 remain open in this numerical work.
+
+```sh
+python scripts/falsify_k2_scan_speed.py --count 2800
+python scripts/falsify_k2_reverse_jump.py --count 90 --rho-count 30
+python scripts/falsify_k2_clock_lag.py --count 220
 ```

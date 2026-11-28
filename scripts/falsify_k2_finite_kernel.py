@@ -114,12 +114,27 @@ def run(case, settings, order):
     gap = post_v.z - post_u.z
     jump_actual = shot.alpha - np.asarray(case.alpha1) - (s-r)*f_and_jacobian(pre_u.z)[0]
     block = np.block([[U, m1], [C @ P, m2]])
+    cp = C @ P
+    adj_cp = np.array([[cp[1,1], -cp[0,1]], [-cp[1,0], cp[0,0]]])
+    rows = U @ adj_cp @ m2 - np.linalg.det(cp)*m1
+    norm2 = np.sum(rows*rows, axis=1)
+    row_score = -rows[:,0]*rows[:,1] / np.maximum(1e-300, norm2)
+    vel_u1 = np.asarray(case.alpha1) - r*f_and_jacobian(pre_u.z)[0]
+    vel_v1 = shot.alpha - s*f_and_jacobian(pre_v.z)[0]
+    vel_u3 = np.asarray(case.alpha1) - r*f_and_jacobian(post_u.z)[0]
+    vel_v_short = shot.alpha - s*f_and_jacobian(post_v.at((1-k)*tau))[0]
     row = dict(case=case._asdict(), alpha2=shot.alpha, method=settings.method, quadrature_order=order,
                speed=speed, heterogeneity=heterogeneity, delta=delta, finite=finite, jump=jump,
                finite_det=np.linalg.det(finite), jump_det=np.linalg.det(jump),
                finite_singular_values=np.linalg.svd(finite, compute_uv=False),
                jump_singular_values=np.linalg.svd(jump, compute_uv=False),
                forward_block_det=np.linalg.det(block), U_det=np.linalg.det(U),
+               preconditioned_rows=rows, row_sign_margin=np.max(row_score),
+               u_velocity_at_match=vel_u1, v_velocity_at_match=vel_v1, u_terminal_velocity=vel_u3,
+               v_opposed_at_short_time=bool(np.prod(vel_v_short)<0),
+               opposite_then_exit=bool(np.prod(delta)<0 and np.all(delta*vel_u1<0) and
+                                       np.all(delta*vel_v1<0) and np.prod(vel_u3)>0),
+               speed_margin=np.max(abs(delta))-(1-k)*np.max(abs(vel_v1)),
                scan2_logit_defect=np.max(abs(pre_v.z - pre_u.z)),
                scan3_logit_gap=gap, finite_identity_defect=np.max(abs(gap - tau*finite @ delta)),
                jump_identity_defect=np.max(abs(jump_actual - jump @ delta)))

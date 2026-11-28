@@ -53,8 +53,8 @@ def _flow(rho, mean_rate, offset, initial_mean, initial_correction, duration, rt
         f_mean, remainder = _quotients(mean, contrast)
         return [-rho*f_mean, -rho*(2*y[1]+remainder)]
 
-    sol = solve_ivp(rhs, (0., duration), [0., initial_correction], method=method, rtol=rtol,
-                    atol=rtol*.015*np.array([mean_scale, contrast_scale]))
+    atol = np.minimum(1e-14, rtol*.015*np.array([mean_scale, contrast_scale]))
+    sol = solve_ivp(rhs, (0., duration), [0., initial_correction], method=method, rtol=rtol, atol=atol)
     if not sol.success or not np.all(np.isfinite(sol.y[:, -1])):
         raise NumericalError(sol.message)
     return sol.y[0, -1], sol.y[1, -1]
@@ -150,6 +150,7 @@ C8_FAMILIES = (
     ("opposite-walls", 2.5, .5, (.12, .88), .35),
     ("both-low", 4.5, .4, (.02, .11), .16),
 )
+EQUAL_SPEED_FAMILY = ("equal-initial-logit-speeds", .5, .05, (.05, .50), .01)
 
 
 def c8_scout(family, etas, samples, a_span, *, rtol=1e-12):
@@ -306,13 +307,16 @@ def main():
     parser.add_argument("--taylor", type=int, metavar="DIGITS", help="refit chosen roots in physical coordinates")
     parser.add_argument("--only", action="append", default=[], help="select C8 family names")
     args = parser.parse_args()
+    if not 0 < args.rtol <= 1e-12:
+        parser.error("use a positive relative tolerance at most 1e-12")
     if args.taylor is not None and args.taylor < 28:
         parser.error("Taylor replays require at least 28 digits")
     if args.c8:
         if min(args.eta) <= 0 or args.A_samples < 3 or args.A_span <= 0 or args.verify < 0:
             parser.error("C8 requires positive offsets/span, at least three A samples, and nonnegative verify")
         roots = []
-        for family in C8_FAMILIES:
+        families = (*C8_FAMILIES, EQUAL_SPEED_FAMILY) if EQUAL_SPEED_FAMILY[0] in args.only else C8_FAMILIES
+        for family in families:
             if args.only and family[0] not in args.only:
                 continue
             report = c8_scout(family, args.eta, args.A_samples, args.A_span, rtol=args.rtol)
