@@ -274,3 +274,20 @@ python scripts/falsify_k2_two_interval.py replay --only level-return --bracket 1
 python scripts/falsify_k2_level_precision.py --witness post --bracket 4.5 5.3 --dps 65
 python scripts/falsify_k2_level_precision.py --witness post --bracket 11.8 13.2 --dps 40
 ```
+
+### 2026-11-28 — Track A’s weighted infinitesimal pairing
+
+**C1′ is FALSIFIED**, including in the remaining ordered-positive-$\beta$ case identified by Track A. Put $h=\alpha'(\rho)$, $p_i=u_i(1-u_i)$ and $H_{\rm force}=\operatorname{diag}(p)(h-f(u))$. This uses the vector forcing of the sensitivity equation. The scalar potential in the preceding entry is a different function.
+
+Use $\rho=0.0025$, $\alpha=(6,0.32)$, $u(0)=(0.05,0.18)$ and $\tau=6$, so the tested time is $t=7$. For a finite comparison use $\rho_2=0.0077$ and the unique $\alpha_2$ from the preceding entry. At $t=7$, the tightened physical solve gives $h=(2.73682927236112,-1.76886875482922)$, $y=(-0.05446764329238,0.84961158166594)$ and $H_{\rm force}=(-0.31714588550908,-0.06588375619976)$.
+
+| Solver | Physical sensitivities from $t=0$, $\langle y,H_{\rm force}\rangle$ | Logit sensitivities restarted at the scan-2 match |
+| --- | ---: | ---: |
+| DOP853, `1e-12/1e-14` | −0.0387014133474185 | −0.0387014133474176 |
+| Radau, `1e-13/1e-15` | −0.0387014133474171 | −0.0387014133474072 |
+
+An independent 43-digit physical-coordinate Taylor calculation refitted $\alpha(\rho\pm h_\rho)$ to the original scan-2 target for each step. The centered differences at $h_\rho=10^{-4},10^{-5},10^{-6},10^{-7}$ gave −0.0387014399276, −0.0387014136132, −0.0387014133501 and −0.0387014133474. The largest scan-2 occupancy defect was $2.25\,10^{-44}$ or less.
+
+Under particle-hole reflection and node exchange the pairing is unchanged. Now $\alpha=(-0.32,-6)$, $u(0)=(0.82,0.95)$, and $\beta=\rho h-\alpha=(0.3244221718871,5.9931579268191)$. The first forcing component crosses upward at absolute time $t=5.44849235226505$. Its values at 5.44 and 5.45 are $-5.2181053\,10^{-4}$ and $+9.2447099\,10^{-5}$. The second component stayed positive on the 601-point grid on $[1,7]$, with sampled minimum 0.317145885509. At the later upward crossing of $y_0$, DOP853 gives $t=13.7383647834534$, $y_1=+0.00878989030723808$, and Radau gives $t=13.7383647834554$, $y_1=+0.00878989030724120$. These data rule out the weighted pairing as a global sign argument. The nonvanishing of the joint sensitivity and finite C0 remain open in this case.
+
+Run `python scripts/falsify_k2_weighted_pairing.py` from the repository root to reproduce the two sensitivity calculations, both ordered-case event searches and the Taylor differences. The precise conjecture appears in [Track A’s first prover pass](https://github.com/stevenkippax/connectome-fkpp-identifiability/blob/713d4cc6774c0e0e5353c4a2b2ec0612417b2510/RESEARCH_BOARD.md#5-antigravity-prover-log).
