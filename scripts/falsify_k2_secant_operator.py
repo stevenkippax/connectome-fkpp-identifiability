@@ -102,7 +102,8 @@ def _orbit_history(path, start, duration, rho, alpha):
             edge = (float(grid[left]),float(grid[right]))
             root = brentq(lambda t: float(_speed_gap(alpha-rho*path.f_at(t))), *edge, xtol=1e-13)
             switches.append({"bracket": edge, "endpoint_gaps": [float(gaps[left]),float(gaps[right])],
-                             "crossing_time": root})
+                             "crossing_time": root, "state": sigmoid(path.at(root)),
+                             "logit_velocity": alpha-rho*path.f_at(root)})
 
     return {"initial_state": sigmoid(start), "terminal_state": sigmoid(path.z),
             "growth_difference": float(alpha[0]-alpha[1]), "growth_sum": float(sum(alpha)),
@@ -132,12 +133,17 @@ def diagnostic(case, control, tie=None, duration=1., *, history=False):
     speeds = np.stack((initial,terminal),axis=1)
     speed_gaps = _speed_gap(speeds)
     strict_switch = (speed_gaps[0]*speed_gaps[1] < 0 and np.all(np.abs(speed_gaps)>_gap_floor(speeds)))
-    return dict(case=case._asdict(), method=control.method, width=duration, tie_time=tie,
+    monotone_direction = 1 if np.min(initial) > 0 else -1 if np.max(initial) < 0 else 0
+    chord_speed, terminal_speed = np.max(abs(chord)), np.max(abs(terminal))
+    return dict(case=case._asdict(), method=control.method, rtol=control.rtol, atol=control.atol,
+                width=duration, tie_time=tie,
                 dominant_switched=bool(np.argmax(abs(initial)) != np.argmax(abs(terminal))),
                 endpoint_speed_gaps=speed_gaps, strict_dominant_switch=bool(strict_switch),
+                monotone_direction=monotone_direction,
                 opposed=bool(np.prod(initial)<0), initial_velocity=initial, terminal_velocity=terminal,
-                chord=chord, secant_margin=np.max(abs(chord))-np.max(abs(terminal)),
-                relative_margin=np.max(abs(chord))/np.max(abs(terminal))-1,
+                chord=chord, secant_margin=chord_speed-terminal_speed,
+                relative_margin=chord_speed/terminal_speed-1,
+                speed_to_chord_ratio=terminal_speed/chord_speed if chord_speed else None,
                 inverse_operator=operator, operator_excess=np.linalg.norm(operator,ord=np.inf)-1,
                 identity_defect=np.max(abs(operator@chord-terminal)),
                 **({"orbit_history": _orbit_history(path,start,duration,r,a)} if history else {}))
@@ -155,11 +161,15 @@ def _replay_switch_winners(best):
                 checks.append(diagnostic(case,control,winner["tie_time"],winner["width"],history=True))
             except NUMERICAL_ERRORS as error:
                 checks.append({"method": control.method, "error": str(error)})
+        switch_confirmed = all(check.get("strict_dominant_switch")
+                               and np.array_equal(np.sign(check["endpoint_speed_gaps"]),
+                                                  np.sign(winner["endpoint_speed_gaps"]))
+                               for check in checks)
+        direction = winner["monotone_direction"]
         replays[case.name] = {
-            "switch_confirmed": all(check.get("strict_dominant_switch")
-                                    and np.array_equal(np.sign(check["endpoint_speed_gaps"]),
-                                                       np.sign(winner["endpoint_speed_gaps"]))
-                                    for check in checks),
+            "switch_confirmed": switch_confirmed,
+            "monotone_switch_confirmed": bool(switch_confirmed and direction
+                                               and all(check["monotone_direction"] == direction for check in checks)),
             "checks": checks,
         }
     return replays
@@ -220,9 +230,10 @@ def main():
         return
     rng = np.random.default_rng(args.seed)
     counts = dict(attempts=args.count, accepted=0, switched=0, opposed=0, operator_over_one=0,
-                  negative_chord=0, poor_identity=0, resolved_switched=0)
+                  negative_chord=0, poor_identity=0, resolved_switched=0, monotone_resolved_switched=0)
     best = {}
     switched_best = {}
+    monotone_switched_best = None
     if args.design == "tie":
         designs = (tie_case(rng,index) for index in range(args.count))
     elif args.design == "free":
@@ -254,14 +265,23 @@ def main():
         counts["opposed"] += row["opposed"]
         counts["operator_over_one"] += row["operator_excess"] > 1e-8
         counts["negative_chord"] += row["relative_margin"] < -1e-8
+        if row["strict_dominant_switch"] and row["monotone_direction"]:
+            counts["monotone_resolved_switched"] += 1
+            score = -row["relative_margin"]
+            if monotone_switched_best is None or score > monotone_switched_best[0]:
+                monotone_switched_best = (score,row)
         for label, score in (("operator",row["operator_excess"]),("chord",-row["relative_margin"])):
             if label not in best or score > best[label][0]:
                 best[label] = (score,row)
             if row["strict_dominant_switch"] and (label not in switched_best or score > switched_best[label][0]):
                 switched_best[label] = (score,row)
+    replay_best = dict(switched_best)
+    if monotone_switched_best is not None:
+        replay_best["monotone_chord"] = monotone_switched_best
     emit(dict(counts=counts, design=args.design, seed=args.seed, best={k: pair[1] for k,pair in best.items()},
               switched_best={k: pair[1] for k,pair in switched_best.items()},
-              switched_replays=_replay_switch_winners(switched_best)))
+              monotone_switched_best=monotone_switched_best[1] if monotone_switched_best is not None else None,
+              switched_replays=_replay_switch_winners(replay_best)))
 
 
 if __name__ == "__main__":
