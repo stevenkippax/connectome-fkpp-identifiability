@@ -48,6 +48,25 @@ jobs:
           #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_schur_noisy_u0
           #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_schur_noisy_u0_attained
           #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_noisy_u0_optimal_midpoint
+          #print axioms ConnectomeFKPP.ConnectomeGraph.hasDerivAt_fkppEnergy
+          #print axioms ConnectomeFKPP.ConnectomeGraph.fkpp_no_return
+          #print axioms ConnectomeFKPP.ConnectomeGraph.diffRatio_monotone_pairing_eq_quadM_sum
+          #print axioms ConnectomeFKPP.ConnectomeGraph.diffRatio_injective_of_nonuniform
+          #print axioms ConnectomeFKPP.ConnectomeGraph.interior_equilibrium_unique_of_nonuniform
+          #print axioms ConnectomeFKPP.ConnectomeGraph.logit_vel_monotone_pairing_neg
+          #print axioms ConnectomeFKPP.ConnectomeGraph.logit_vel_ne_of_lt
+          #print axioms ConnectomeFKPP.ConnectomeGraph.fkpp_eq_of_eq_at
+          #print axioms ConnectomeFKPP.ConnectomeGraph.fkpp_comparison_of_le_alpha
+          #print axioms ConnectomeFKPP.ConnectomeGraph.fixed_rho_m2_unique_of_le_alpha
+          #print axioms ConnectomeFKPP.ConnectomeGraph.fixed_rho_m2_unique_K2
+          #print axioms ConnectomeFKPP.ConnectomeGraph.logitVelMax_strictAnti
+          #print axioms ConnectomeFKPP.ConnectomeGraph.logitVelMin_strictMono
+          #print axioms ConnectomeFKPP.ConnectomeGraph.logitSpeedLinf_strictAnti
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_first_interval_max
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_of_first_interval_dominant_max
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_of_first_interval_dominant_min
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_K2_uniform_alpha
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_K2_rank_reversal
           EOF
 
   python-suite:

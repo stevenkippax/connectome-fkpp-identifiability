@@ -6,6 +6,7 @@ import ConnectomeFKPP.EquitableDuals
 import ConnectomeFKPP.VariationalBridge
 import ConnectomeFKPP.FiniteIntervalM3
 import ConnectomeFKPP.NoiseBounds
+import ConnectomeFKPP.LargeRhoGlobal
 
 /-!
 # Connectome Fisher–KPP Identifiability (`connectome-tau-fkpp-identifiability`)
@@ -40,4 +41,23 @@ in connectome Fisher–KPP models on arbitrary connected weighted graphs `G = (V
   (`antiLift_signVec_eigenvector`), exact ALL-`m` unknown-interval uncoupled dual family
   (`antisymmetric_all_m_unknown_interval_dual`), and exact global finite-interval `m = 3`
   known-time uncoupling impossibility (`antisymmetric_m3_known_time_globally_impossible`).
+* `ConnectomeFKPP.VariationalBridge`: End-to-end ODE variational convergence of finite-`h`
+  snapshot divided differences to `taylorMapKnown` and `taylorMapUnknown`, plus exact `u`-space
+  Schur-shifted curvature (`u_space_schur_shift_second_deriv`).
+* `ConnectomeFKPP.FiniteIntervalM3`: Exact logit-velocity drift derivative
+  (`hasDerivAt_diffRatio_logit_vel`), global box Lipschitz bound (`diffRatio_sub_abs_le_of_box`),
+  dominant-node impossibility, and explicit small-`ρ` finite-interval `m = 3` uniqueness
+  (`finite_interval_m3_unique_small_rho`).
+* `ConnectomeFKPP.NoiseBounds`: Deterministic worst-case `ε`-noise `m = 2` bound
+  (`m2_noisy_rho_lower_bound`), exact algebraic Schur-complement quadratic minimizations for
+  short-interval `m = 3` CRLB (`crlb_schur_fixed_u0`, `crlb_schur_noisy_u0`), and unique small-`T`
+  midpoint optimality (`crlb_noisy_u0_optimal_midpoint`).
+* `ConnectomeFKPP.LargeRhoGlobal`: Arbitrary-`ρ` global theorems — exact cubic gradient-flow
+  dissipation and no-return (`fkpp_no_return`), exact global monotonicity pairing and interior
+  equilibrium uniqueness (`diffRatio_monotone_pairing_eq_quadM_sum`,
+  `interior_equilibrium_unique_of_nonuniform`), global strict `ℓ_∞` logit-speed decay
+  (`logitSpeedLinf_strictAnti`), global ODE uniqueness, Kamke–Müller comparison, and unconditional
+  `K₂` fixed-`ρ` `m = 2` uniqueness (`fixed_rho_m2_unique_K2`), plus one-sided first-interval
+  dominant-node impossibility on arbitrary connected graphs and uniform-`α` and snapshot-checkable
+  rank-reversal `m = 3` uncoupling impossibility on `K₂`.
 -/
