@@ -291,3 +291,19 @@ An independent 43-digit physical-coordinate Taylor calculation refitted $\alpha(
 Under particle-hole reflection and node exchange the pairing is unchanged. Now $\alpha=(-0.32,-6)$, $u(0)=(0.82,0.95)$, and $\beta=\rho h-\alpha=(0.3244221718871,5.9931579268191)$. The first forcing component crosses upward at absolute time $t=5.44849235226505$. Its values at 5.44 and 5.45 are $-5.2181053\,10^{-4}$ and $+9.2447099\,10^{-5}$. The second component stayed positive on the 601-point grid on $[1,7]$, with sampled minimum 0.317145885509. At the later upward crossing of $y_0$, DOP853 gives $t=13.7383647834534$, $y_1=+0.00878989030723808$, and Radau gives $t=13.7383647834554$, $y_1=+0.00878989030724120$. These data rule out the weighted pairing as a global sign argument. The nonvanishing of the joint sensitivity and finite C0 remain open in this case.
 
 Run `python scripts/falsify_k2_weighted_pairing.py` from the repository root to reproduce the two sensitivity calculations, both ordered-case event searches and the Taylor differences. The precise conjecture appears in [Track A’s first prover pass](https://github.com/stevenkippax/connectome-fkpp-identifiability/blob/713d4cc6774c0e0e5353c4a2b2ec0612417b2510/RESEARCH_BOARD.md#5-antigravity-prover-log).
+
+### 2026-11-28 — Phase intersections and the third-scan residual
+
+**FALSIFIED** for the stronger geometric claim that the paths cannot meet again in the phase plane. Both pairs below start together and match at $t=1$. Each later intersection occurs at *different* elapsed times $t_u,t_v$ after scan 2. DOP853 and Radau independently refitted and located both crossings. The nonzero clock lags preserve the distinction from C0.
+
+| $(\rho_1,\rho_2)$ | $\alpha_1$ | Fitted $\alpha_2$ | $u(0)$ | $(t_u,t_v)$ | $t_v-t_u$ | Shared state |
+| --- | --- | --- | --- | --- | ---: | --- |
+| $(0.035,0.13)$ | $(0.65,-0.9)$ | $(0.558132899919,-0.813195381039)$ | $(0.28,0.69)$ | $(2.17842628821,4.08906619645)$ | $+1.91063990824$ | $(0.739511247534,0.126708283023)$ |
+| $(0.02,0.06)$ | $(0.6,-0.4)$ | $(0.521376531092,-0.318719266105)$ | $(0.24,0.76)$ | $(5.01803532996,8.78229944444)$ | $+3.76426411449$ | $(0.907437596878,0.236273560586)$ |
+
+In the 36-case search to elapsed time 24, 33 cases gave accepted scan-2 shots with both integrators. The scaled tangent determinants at the two later intersections were $+0.286573$ and $-0.352386$. For the smaller lag, the two independent estimates were $1.91063990823184$ and $1.91063990823997$. Both fall inside the local numerical lag bracket $[1.9106398286,1.9106399879]$. This finite mesh filters nearly parallel paths and can miss tangencies. A separate planar winding search made 3,957 boundary evaluations over 66 two-parameter rectangles for the synchronous residual $v(1+\tau)-u(1+\tau)$. It returned zero sampled winding on 61 and rejected five boundaries. Zero winding is compatible with zeros of opposite index.
+
+```sh
+python scripts/falsify_k2_async_intersections.py --seed 20261128 --samples 144 --horizon 24 --random-count 9 --method both
+python scripts/falsify_k2_degree.py --random-slices 60 --edge-samples 8 --refine-levels 2
+```
