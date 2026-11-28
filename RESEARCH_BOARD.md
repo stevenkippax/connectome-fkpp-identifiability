@@ -420,3 +420,36 @@ python scripts/falsify_k2_stiff_match.py --c8 --eta .02 .15 .8 --A-samples 9 --A
 python scripts/falsify_k2_stiff_match.py --c8 --only both-low --eta .02 --verify 0 --taylor 36
 python scripts/falsify_k2_stiff_match.py --rho 24 --tau .001 --b=-.25 --taylor 36
 ```
+
+### 2026-11-28 — The dual signed contrast and the finite matrix determinant both fail
+
+**The expanded search FALSIFIES dual C8.** Of 950 attempted time traces, 886 passed the input bounds, 753 gave accepted shots and 211 terminal mean crossings were resolved. Nine had a positive sign product. The earlier local and seven-family results still describe their sampled regimes. Independent replays of two rounded examples follow. Each pair starts together, matches at time 1, and later matches in logit mean.
+
+| $(\rho_1,\rho_2)$ | $\alpha_1$ | Fitted $\alpha_2$ | $u(0)$ | $\tau$ | $(b-b_{\rm eq})\Delta c/2$, DOP853 / Radau |
+| --- | --- | --- | --- | ---: | ---: |
+| $(0.016,0.155)$ | $(4.8,2.88)$ | $(24.929249508553,2.686490249157)$ | $(0.9945,0.444)$ | 1.522603246968 | +0.011118328071689 / +0.011118328071690 |
+| $(0.0021,0.02)$ | $(−3,−3.68)$ | $(−2.859342855841,−23.687614345990)$ | $(0.9575,0.00355)$ | 4.6161489584 | +0.018042788172919 / +0.018042788172809 |
+
+For the first pair, the mean gaps at elapsed times 1.1 and 2.0 are $+0.01427155$ and $-0.02165654$. The two initial logit velocities are 3.18968874263 and 2.91567956446. The unreset terminal logit gaps are $(+0.08115296099,-0.08115296099)$ with DOP853 and $(+0.08115296098,-0.08115296098)$ with Radau. The second pair has full contrast gap $+1.1197563548$. Both solvers refit the original initial states with tolerances $10^{-12}/10^{-14}$ and $10^{-13}/10^{-15}$, respectively. These are failures of the signed contrast rule. The state gaps stay nonzero.
+
+**Antigravity’s finite determinant obstruction is FALSIFIED on actual FKPP trajectories.** Set $\kappa=\rho_1/\rho_2$ and $\delta=\kappa\alpha_2-\alpha_1$. Write $M_1,M_2$ for the mean forcing-response matrices of the time-rescaled logit difference on the first and second legs. Let $P=\Psi_2(1,\kappa)$, let $U$ average $\Psi_2(t,\kappa)$ over $[\kappa,1]$, and let $C$ average $\Psi_2(t,1)$ over $[1+\kappa\tau,1+\tau]$. The forward computation gives $L_{\rm fin}=M_2-CP U^{-1}M_1$ and $\Delta z(1+\tau)=\tau L_{\rm fin}\delta$.
+
+Take $\rho_1=0.3$, $\rho_2=0.375$, $\alpha_1=(-1.08,1.55)$, $u(0)=(0.006,0.000027)$ and $\alpha_2=(-1.04956251009989,1.3250670907457)$ from scan 2. The initial physical speed is 0.00843476456. At $\tau=7.25$, $\det L_{\rm fin}$ is **−0.0105934449326581** with DOP853 and **−0.0105934449326827** with Radau. The smaller singular value is 0.03614035. The corresponding forward block determinants are −0.00983285547569 and −0.00983285547571. The direct terminal logit gap $(-0.22408409,-0.91212846)$ agrees with $\tau L_{\rm fin}\delta$ within $4.1\,10^{-13}$.
+
+Keeping **all parameters and the scan-2 fit fixed**, the determinants at $\tau=1,2,8,10$ are $+0.000238543729366$, $-0.000314102620695$, $-0.00485848248679$, and $+0.00304661625764$. Thus the matrix becomes singular in both disjoint time brackets. The two roots are near 1.6700155655 and 8.9910736257. Their logit gaps are approximately $(-0.12877986,-0.44378543)$ and $(+0.02711075,-0.55252833)$. The fitted $\delta=(+0.24034999,-0.48994633)$ does not point along either null direction. In the 120 independently fitted double-crossing trajectories, nine finite determinants were negative. All nine had mixed-sign $\delta$. C0 survives.
+
+**The infinitesimal determinant is a different test.** For $L=K_{\rm late}/\tau-\Psi(1+\tau,1)K_{\rm early}$, the 132-path time sweeps and 650 trajectories crossing both $u_0=u_1$ and $u_0+u_1=1$ gave no resolved negative determinants. A separate 2,300-case physical search accepted 2,109 paths without a resolved negative actual determinant. In the nearly uniform case $\rho_1=0.31$, $\alpha_1=(0.6,0.6)$, $u(0)=(0.5,0.500000012)$, $\tau=0.031538699874895236$, an apparent negative determinant became $+1.04092141680148\,10^{-17}$ under independent 50- and 72-digit physical Taylor differences. For $\rho_2=0.311$ and $\tau=0.001$, stable row-sum calculations at three tolerances gave $\det L_{\rm fin}=+1.010553850732\,10^{-17}$. The 50-digit refit gave $\alpha_2=(0.5999999999653557189171,0.6000000000346442812283)$ with scan-2 logit defect below $6.11\,10^{-54}$.
+
+A stronger *relaxation* of the infinitesimal conjecture is FALSIFIED. Take $\rho=2$ and prescribe states $(0.003,0.00003)$ for one time unit, $(0.02,0.019)$ for 1.08 and $(0.85,0.03)$ for 0.12. Both coordinates increase across these blocks, while $u_0-u_1>0$ and $u_0+u_1<1$ throughout. The actual FKPP Jacobian evaluated at each of these three fixed states produces $\det L=-0.00060828541336270726$ by 70-digit matrix exponentiation and $-0.0006082854133627885$ by direct DOP853. The matrix condition number is 21.49. These independently prescribed blocks do not follow a single FKPP flow.
+
+```sh
+python scripts/falsify_k2_contrast_time.py --mean-stress 950 --horizon 15
+python scripts/falsify_k2_contrast_time.py --case '{"name":"dual-turn","rho1":0.016,"rho2":0.155,"alpha1":[4.8,2.88],"u0":[0.9945,0.444],"tau":1.5}' --match mean --bracket 1.1 2
+python scripts/falsify_k2_finite_kernel.py --turning-witness --replay --order 12
+python scripts/falsify_k2_finite_kernel.py --double-flip 120
+python scripts/falsify_k2_kernel_corners.py --count 2300
+python scripts/falsify_k2_kernel_corners.py --double-flip --count 650
+python scripts/falsify_k2_kernel.py --digits 50 --only near-exclusion-uniform --tau .031538699874895236
+python scripts/falsify_k2_kernel_deficit.py
+python scripts/falsify_k2_kernel_switch.py --witness same-sector
+```

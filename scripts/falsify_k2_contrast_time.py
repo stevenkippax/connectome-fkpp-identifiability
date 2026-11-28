@@ -6,7 +6,7 @@ import numpy as np
 from scipy.optimize import brentq
 
 from falsify_k2_cases import AttackCase, iter_cases
-from falsify_k2_flow import NumericalError, SolverSettings, f, logit, solve_flow, solve_pair_tail
+from falsify_k2_flow import NumericalError, SolverSettings, f, logit, sigmoid, solve_flow, solve_pair_tail
 from falsify_k2_two_interval import LEVEL_RETURN, shoot
 from falsify_k2_two_rho import emit, extra_cases, finalists
 
@@ -89,6 +89,29 @@ def trace(case, settings, horizon, bracket=None, match="contrast"):
     )
 
 
+def mean_stress(seed, count):
+    rng = np.random.default_rng(seed)
+    for i in range(count):
+        r, gap = 10**rng.uniform(-2.8, 1.0), 10**rng.uniform(-3., .45)
+        start = sigmoid(rng.uniform(-9.0, 6.0, 2))
+        if i % 4 == 0:
+            # Force nontrivial contrast drift near an initially common logit velocity.
+            stat = r*f(logit(start))
+            eta = rng.choice([-1,1])*10**rng.uniform(-2.4, .4)
+            alpha = stat + rng.uniform(-7,7) + np.array([eta, -eta])
+        elif i % 4 == 1:
+            alpha = np.array([rng.uniform(2,30), rng.uniform(-16,2)])
+            start = np.sort(start)
+        elif i % 4 == 2:
+            start = sigmoid(rng.uniform(-10., -2., 2))
+            alpha = rng.uniform(-2., 20., 2)
+        else:
+            start = rng.uniform(.04, .96, 2)
+            alpha = rng.uniform(-5., 7., 2)
+        if np.max(abs(alpha)) <= 50:
+            yield AttackCase(f"mean-stress-{seed}-{i}", r, r+gap, tuple(alpha), tuple(start), 1.)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", action="append", default=[])
@@ -98,6 +121,8 @@ def main():
     parser.add_argument("--horizon", type=float, default=40.0)
     parser.add_argument("--bracket", nargs=2, type=float)
     parser.add_argument("--match", choices=("contrast", "mean"), default="contrast")
+    parser.add_argument("--mean-stress", type=int, metavar="COUNT")
+    parser.add_argument("--seed", type=int, default=20261128)
     args = parser.parse_args()
     if (
         not 0.001 <= args.horizon <= 1000
@@ -117,6 +142,11 @@ def main():
     )
     if args.only:
         cases = [c for c in cases if c.name in args.only]
+    if args.mean_stress is not None:
+        if args.case or args.only or args.bracket or args.mean_stress < 1:
+            parser.error("select --mean-stress independently with a positive count")
+        cases = mean_stress(args.seed, args.mean_stress)
+        args.match = "mean"
     for c in cases:
         for s in (
             (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15, "Radau"))
