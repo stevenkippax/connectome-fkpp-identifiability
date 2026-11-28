@@ -30,6 +30,18 @@ class Intrinsic:
 
 
 SEED = Intrinsic(RATES, (BASE, OTHER), START)
+# Store the original Radau scan-2 shots at full precision. Only the seed is fitted.
+FAMILIES = {
+    "c7b": (SEED, CROSSINGS),
+    "mixed035": (
+        Intrinsic((.035, .13), ((.65, -.9), (.5581328999186598, -.8131953810390645)), (.28, .69)),
+        ((1., 1.), (3.17842628821, 5.08906619645)),
+    ),
+    "mixed020": (
+        Intrinsic((.02, .06), ((.6, -.4), (.5213765310916465, -.318719266105059)), (.24, .76)),
+        ((1., 1.), (6.01803532996, 9.78229944444)),
+    ),
+}
 DIRECTIONS = {
     "joint-mean": (.25, .25, .55, .55, 0., 0.),
     "joint-contrast": (.25, -.25, .55, -.55, 0., 0.),
@@ -249,6 +261,7 @@ def _verify_bracket(seed, direction, left, right):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--family", choices=FAMILIES, default="c7b")
     parser.add_argument("--direction", choices=DIRECTIONS, action="append")
     parser.add_argument("--vector", type=float, nargs=6, metavar=("A0", "A1", "B0", "B1", "Z0", "Z1"))
     parser.add_argument("--span", type=float, default=.18)
@@ -262,10 +275,11 @@ def main():
         parser.error("custom vector must be finite and nonzero")
 
     def emit(row):
-        print(json.dumps(row, default=native, allow_nan=False), flush=True)
+        print(json.dumps({"family": args.family, **row}, default=native, allow_nan=False), flush=True)
 
-    reference = crossings(SEED, CROSSINGS, canonical_replay=True)
-    emit({"stage": "seed", "scout": reference, "replays": _replay(SEED, np.zeros(6), {**reference, "parameter": 0.})})
+    seed, clocks = FAMILIES[args.family]
+    reference = crossings(seed, clocks, canonical_replay=True)
+    emit({"stage": "seed", "scout": reference, "replays": _replay(seed, np.zeros(6), {**reference, "parameter": 0.})})
     directions = {key: DIRECTIONS[key] for key in (args.direction or (() if args.vector else DIRECTIONS))}
     if args.vector:
         directions["custom"] = args.vector
@@ -276,19 +290,19 @@ def main():
     all_rows = []
     for name, direction in directions.items():
         for sign in (-1., 1.):
-            rows, stopped = trace(SEED, direction, sign*args.span, args.steps, reference)
+            rows, stopped = trace(seed, direction, sign*args.span, args.steps, reference)
             emit({"stage": "branch", "direction": name, "vector": list(direction),
                   "target": sign*args.span, "rows": rows, "stopped": stopped})
             all_rows.extend((name, direction, row) for row in rows[1:])
             for left, right in zip(rows, rows[1:]):
                 if left["L"]*right["L"] < 0.:
                     emit({"stage": "lag-bracket", "direction": name, "vector": list(direction),
-                          **_verify_bracket(SEED, direction, left, right)})
+                          **_verify_bracket(seed, direction, left, right)})
     nearest = min(all_rows, key=lambda item: abs(item[2]["L"]), default=None)
     emit({"stage": "summary", "total_continuation_points": len(all_rows),
           "lag_range": [min(row[2]["L"] for row in all_rows), max(row[2]["L"] for row in all_rows)] if all_rows else None,
           "closest": {"direction": nearest[0], "vector": list(nearest[1]), "scout": nearest[2],
-                      "replays": _replay(SEED, nearest[1], nearest[2])} if nearest else None})
+                      "replays": _replay(seed, nearest[1], nearest[2])} if nearest else None})
 
 
 if __name__ == "__main__":
