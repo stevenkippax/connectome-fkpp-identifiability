@@ -637,3 +637,29 @@ For comparison, the earlier 36-unit mixed-growth optimizer's reported positive m
 ```sh
 python scripts/falsify_k2_work_slope.py --conditional --horizon 28 --de-generations 4 --de-popsize 4 --replay 2 --seed 20261128
 ```
+
+### 2026-11-28 — Frequency of mixed-growth returns and separate field potentials
+
+Of 128 designs near loss of stability of the all-one state, 77 met the two stable-interior and strict same-sign hypotheses. All 77 had aligned velocities at scan 2. Across 27,211 resolved measurements through elapsed time 1000, **31 pairs had negative $Q$**. Each gave both a downward and an upward sign-bracketed level return. Five independently refitted finalists reproduced negative $Q$ in both original IVPs.
+
+The most negative normalized result was at $r=0.0017$, $s=1.2r$, $\alpha_1=(8,-0.001716635215016809)$, $\alpha_2=(8.00353639141585,-0.003146136403558852)$, $u(0)=(0.03,0.12)$, $\tau=187.89052241659954$. Original DOP853/Radau values were $Q=-5.77984922541\,10^{-8}$ and $-5.77984922685\,10^{-8}$, with normalized values $-0.27182677128030$ and $-0.27182677128191$. At all 31 upward events, $J_u,J_v<0$ and $E_1,E_2>0$.
+
+Two separate populations starting on the long mixed-growth return resolved 27 and 25 upward events in 84 evaluations. Both defects remained negative. The closest individual potential to an orthogonal displacement had $r=0.0013590607071906203$, $s=0.010858342902598057$, $\alpha_1=(5.833784817532832,-0.001359102079701621)$, $\alpha_2=(5.873065074167744,-0.020346586295994225)$ and $u(0)=(0.08097189696610024,0.22770548769750698)$. At elapsed $\tau=569.0025715661$ and $569.0025715717$, the separate unreset solvers gave $E_1/(\|\overline F_1\|\|v-u\|)=+0.089468882484$ and $+0.089468882493$. The physical gap is $0.01538540033$ and both individual potentials differ between terminal states by approximately $+3.06181754\,10^{-6}$. On the positive-growth family, another 168 evaluations optimized this angle in both directions and all 100 resolved upward returns had $E_1>0$. Counts refer to evaluations and can include repeated seeds.
+
+```sh
+python scripts/falsify_k2_work_threshold.py --seed 20261130 --count 128 --horizon 1000 --samples 176 --verify 5
+python scripts/falsify_k2_work_slope.py --conditional --conditional-family interior-threshold --conditional-objectives one-sided E1-min --require-interior-same-sign both --require-aligned --horizon 1000 --de-generations 2 --de-popsize 2 --replay 1 --seed 20261130 --threshold-epsilon-log-span 7.6
+python scripts/falsify_k2_work_slope.py --conditional-e1 both --horizon 28 --de-generations 3 --de-popsize 3 --replay 1 --seed 20261128
+```
+
+### 2026-11-28 — Backward search from a flat signed-work contact
+
+We prescribed a common terminal state $x_*$ and equal physical velocity there by setting $\alpha_2=\alpha_1+(s-r)f(x_*)$. Backward integration then asks whether an earlier point is common to the two clocks. Of 244 trials, 243 had a nonempty time window after imposing the canonical rate and initial-state bounds. We found 37 earlier individual-coordinate crossings in 36 cases. Eleven independently replayed crossings left a resolved gap in the other coordinate. No common predecessor was verified.
+
+The closest independently verified case had $x_*=(0.04389403433284119,0.02371321788723171)$, $r=0.0959467265415663$, $s=0.30062224465686627$ and $\alpha_1=(0.9066882937295531,0.7908962150562401)$ in the clock before rescaling. At backwards elapsed $0.12760323263$, the first coordinates agree. The other-coordinate gaps were $-1.44177691989\,10^{-6}$ and $-1.44177692170\,10^{-6}$ on the independent DOP853/Radau integrations. An earlier crossing sets the canonical first interval to one by multiplying both rates and both growth vectors by its elapsed time. A smaller raw gap of $3.85\,10^{-7}$ failed the crossing-time resolution check.
+
+A strict contact diagnostic held for all 203 nonuniform and 41 uniform-heterogeneous prescribed states. If $F_*=F_1(x_*)=F_2(x_*)$ and $D'=\nabla(F_2-F_1)(x_*)$, then $F_*^T D'F_*<0$ in all 244. In the named mixed contact the two eigenvalues of $D'$ were $-1.14374249,-0.30137352$ and the quadratic form was $-0.51592731$. In the uniform-heterogeneous control they were $-0.84,0$ and the quadratic form was $-0.35459212$. These contacts were imposed; the missing earlier full state match remains essential to C3a.
+
+```sh
+python scripts/falsify_k2_tangent_predecessor.py --count 240 --seed 20261130 --horizon 20 --samples 100 --verify-count 8
+```
