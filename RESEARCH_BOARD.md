@@ -1291,3 +1291,51 @@ python -B scripts/falsify_k2_initial_clock_operator.py --growth-rows --growth-ho
 ```
 
 Restarting the two rebound orbits near their instantaneous velocity ties also gave no violation of the bound relative to the new start. There were 32 starts per orbit and 1,683 / 1,673 evaluated intervals. On intervals of length at least 0.1 the largest normalized excesses were $-0.00386364838$ and $-0.000223906928$. On intervals straddling the original rebound they were $-0.000248661174$ and $-0.000133895947$. The optimizer's two closest overall restarts were $[0.746513899949,0.751513899949]$ at $r=0.2$ and $[0.924769271406,0.974769271406]$ at $r=0.02$. Reproduce with `python -B scripts/falsify_k2_initial_clock_operator.py --growth-restarts`.
+
+### 2026-11-28 — An adjoint factor above one on genuinely variance-reversing declines
+
+**FALSIFIED for the separate bound $\Lambda_i\le1$. Numerical PASS for $\max_i H_i/M\le1$ in this campaign.** On a strictly declining trajectory put $w=-\dot z$, $M=\max w(0)$, $K=\partial_{\alpha}z(1)$ and $U(1,t)=\partial z(1)/\partial z(t)$. At the root $t_i^*$ of the off-diagonal entry of row $i$ of $\operatorname{adj}(K)U(1,t)$, define $\Lambda_i$ as that row's sum divided by $\det K$. The tested identity is $H_i/M=\Lambda_i w_i(t_i^*)/M$.
+
+Among 256 admissible high-occupancy designs, 141 crossed $x_0=1/2$ and reversed the order of $p_i=x_i(1-x_i)$ on $[0,1]$. Of those, 71 started with tied logit speeds, 70 with unequal speeds, and **92 had $\max\Lambda_i>1$**. No design exceeded $H_i/M=1$. DOP853 $(10^{-12},10^{-14})$ and Radau $(10^{-13},10^{-15})$ agreed on all five finalists. Forward propagation from each adjoint zero and a separate physical-coordinate sensitivity solve checked the backward calculation.
+
+- Largest amplification. $r=0.9093681432957165$, $\alpha=(-15.13480614981772,14.357632130780372)$, $x(0)=(0.9996647327247125,0.9999898194435491)$, $T=1$. The variance difference changes sign at $0.983768858233$. The two zeros are $t^*=(0.931865590022,0.853295506385)$, with $\Lambda=(3.99081900094,1.79899956086)$ and $w_i(t_i^*)/M=(0.0778560512204,0.0558798293309)$. Their products give $H/M=(0.310709408549,0.100527788427)$. The two independent estimates of $U(1,t_i^*)$ differed by less than $10^{-14}$.
+- Tied speeds also falsify the shortcut. $r=1.4$, $\alpha=(-18.069714215137804,4.864519681011036)$, $x(0)=(0.9998354967089782,0.9999899949987998)$, $T=1$. Here $\max\Lambda_i=3.53425324522$ and $\max H_i/M=0.27868779077$.
+- Closest single-trajectory bound among the 141 reversals. $r=0.0015000000000000007$, $\alpha=(-9.023454925382604,-8.995415605647876)$, $x(0)=(0.9997026353970307,0.9998909739537403)$, $T=1$. At the variance reversal $t=0.956926436210$ the trajectory was still declining. Both solvers gave $\max H_i/M=0.999985901374879$ at $T=1$. These are single-orbit tests of a proposed sufficient condition for finite C0.
+
+```sh
+python -B scripts/falsify_k2_adjoint_clock.py --count 142 --tune 54 --seed 20261231
+python -B scripts/falsify_k2_adjoint_clock.py --point 8.000247184072713 3.4947735224834533 .9093681432957165 .5449494847471241 -.02958434611278901
+```
+
+### 2026-11-28 — Independent clocks at the closest anti-diagonal return
+
+**Numerical PASS for the loop bound on the closest of the 147 first returns** in the anti-diagonal sweep above. Independent physical-coordinate Taylor shooting at 32 and 48 digits gave $R_{\max}/R_{\rm loop}=0.99897463999049493719$, inside both binary64 time enclosures. For $(r,s)=(0.16539629113955842,0.3054970053518067)$, $x(0)=(0.054361750666755616,0.9666467954840668)$ and $\alpha_v=(-7.304403101218741,8.157582119387381)$, the one-unit endpoint shot gives $\alpha_u=(-3.98547758109047434121,4.40861313956292319037)$. The earlier common state has clocks $T_u=0.02384010271784752217$, $T_v=0.01331153529848322072$. The physical state defect was below $8\,10^{-38}$ at both precisions. On either side of the return the equal-occupancy gaps were $+3.2923127651\,10^{-10}$ and $-3.2988700624\,10^{-10}$. This is a genuine spatial crossing at distinct elapsed times.
+
+```sh
+python -B scripts/falsify_k2_clock_precision.py --leg-case '{"rho1":0.16539629113955842,"rho2":0.3054970053518067,"u0":[0.054361750666755616,0.9666467954840668],"alpha2":[-7.304403101218741,8.157582119387381],"clocks":[0.0238401028,0.0133115353]}' --digits 32 48
+```
+
+### 2026-11-28 — Testing the initial-speed barrier during an actual rebound
+
+For a declining path let $M=\max w(0)$, $h(T)=T K(T)^{-1}w(T)$ and $j=1-i$. Use $P_i=K_{ij}/w_i(T)$ and $A_j=K_{jj}/w_j(T)-K_{ij}/w_i(T)$. The proposed outward derivative test evaluates
+$$\Gamma_i=\frac{P_i}{A_j}\left(\frac{h_j}{M w_j}-\frac1{w_i}\right)-\left(\frac1{w_i}-\frac1M\right).$$
+Positive $\Gamma_i$ would point outward at a hypothetical contact $h_i=M$. We measured $\Gamma_i$ and $h_i/M$ at the same elapsed times and reconstructed $A,P$ from independent scalar integrals.
+
+**Numerical PASS for $\Gamma_i\le0$ at the active coordinate on these four controls.** DOP853 and Radau each evaluated 391 horizon times per trajectory. On the two published rebound examples the active $h_i'$ was positive, yet $\Gamma_i=-0.249713529523$ at $r=0.2$, $T=0.713636363636$, and $-0.220260672423$ at $r=0.02$, $T=0.8902692714$. The true variance reversal with $\Lambda_0=3.990819$ had $\max_{T\ge0.05}\Gamma_{\rm active}=-0.002062958336$ among the sampled times. On the $r=0.0015$ near-contact control the active coordinate reached $h_i/M=0.99999995508$ at $T=0.0527340958$ with $\Gamma_i=-1.006462665\,10^{-8}$. At $T=1$ the ratio was $0.999985901375$ and $\Gamma_i=-1.012046383\,10^{-5}$. The original ODE parameters for both variance reversals are in the adjoint entry above. Finite C0 remains open.
+
+```sh
+python -B scripts/falsify_k2_initial_clock_operator.py --frozen-barrier
+python -B scripts/falsify_k2_initial_clock_operator.py --frozen-barrier --case '{"name":"near-contact","rho1":0.0015000000000000007,"rho2":0.0025000000000000005,"alpha1":[-9.023454925382604,-8.995415605647876],"u0":[0.9997026353970307,0.9998909739537403],"tau":1}'
+```
+
+### 2026-11-28 — C13 backward-pulled sensitivity after a fitted second scan
+
+**Numerical PASS on $K_2$ for both C13 inequalities in Prover Pass 4.** With $r$ fixed at the reference rate, shoot $\alpha'(r)$ so the logit sensitivity $y$ vanishes at time 1. For $T=1+\tau$, set $\beta=r\alpha'-\alpha$ and $v=r\,\Phi(1,T)y(T)$. Both $\max_i v_i$ and $\max_i\beta_i v_i$ were strictly positive at all **13,983 resolved** times. The main campaign had 88 eligible trajectories and 9,620 resolved samples. The signal or occupancy cutoff excluded 119 further times. The 58-case follow-up contributed 4,363 resolved samples. Across the two campaigns 92 histories qualified in their original orientation and 54 used their physical reflection $(x,\alpha)\mapsto(1-x,-\alpha)$ to satisfy $\max\beta=\|\beta\|_\infty>0$. The main sample included 47 histories with post-scan sensitivity crossings and 24 with forcing sign changes. This tests the derivative along an endpoint-fitted branch. Finite two-rate C0 remains open.
+
+The smallest margin after normalization by the integrated absolute terms was $6.94\,10^{-10}$. Its original inputs are $r=0.2264026603868824$, $\alpha=(-12.135457788397439,-0.36704575894814107)$, $x(0)=(0.5250102146774422,0.4328334619840731)$, $\tau=1.9946252586930324$. Here $\det\Phi(T,1)=5.8702636672292821\,10^{-11}$. DOP853 $(10^{-12},10^{-14})$ and Radau $(10^{-13},10^{-15})$ gave unscaled positive components $0.15996528$ and $0.15996628$. Independent physical Taylor replays at 36 and 48 decimal digits gave $v=(-1.02793025651095,\,0.159966278961571)$ and $\beta\odot v=(-0.656863165978153,\,0.114045350306710)$. Reconstructing $v$ separately from the two interval growth-response matrices gave an absolute difference of $1.03\,10^{-21}$ at 48 digits. One coordinate can be substantially negative while both C13 maxima stay positive.
+
+```sh
+python -B scripts/falsify_k2_pulled_sensitivity.py --count 70 --samples 72 --horizon 6 --seed 20261231
+python -B scripts/falsify_k2_pulled_sensitivity.py --nearby
+python -B scripts/falsify_k2_pulled_sensitivity.py --case '{"name":"pulled-inverse-shortcut-016-n19","rho1":0.2264026603868824,"rho2":0.2274026603868824,"alpha1":[-12.135457788397439,-0.36704575894814107],"u0":[0.5250102146774422,0.4328334619840731],"tau":1.9946252586930324}' --digits 36 48
+```

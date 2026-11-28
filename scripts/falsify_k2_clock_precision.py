@@ -125,6 +125,7 @@ def initial_bound(case, digits):
         order = sorted((0,1), key=lambda i:delta[i], reverse=True)
 
         def callbacks(rate,growth):
+            @lru_cache(maxsize=40)
             def orbit(t):
                 state = taylor_flow(start,rate,growth,t)
                 return tuple(state[i] for i in order)
@@ -133,15 +134,33 @@ def initial_bound(case, digits):
         u, v = callbacks(r,a), callbacks(s,b)
         axis = order[1]
         samples = []
-        for numerator in (1,2,4,6,7):
+        for numerator in (() if "clocks" in case else (1,2,4,6,7)):
             fraction = mp.mpf(numerator)/8
             q = start[axis]+fraction*(end[axis]-start[axis])
             gap, times = _inverse_node1((u[0],v[0]),(u[1],v[1]),(fraction,fraction),q,goal)
             samples.append([mp.nstr(x,digits) for x in (q,gap,*times)])
-        return dict(case=case,digits=digits,alpha1=[mp.nstr(x,digits) for x in a],
-                    scan2_defect=mp.nstr(defect,digits),order=order,
-                    Rmax_over_Rloop=mp.nstr(r/s+max(delta)/max(speed),digits),
-                    phase_samples_q_gap_uclock_vclock=samples)
+        unit_ratio = r/s+max(delta)/max(speed)
+        row = dict(case=case,digits=digits,alpha1=[mp.nstr(x,digits) for x in a],
+                   scan2_defect=mp.nstr(defect,digits),order=order,
+                   Rmax_over_Rloop=mp.nstr(unit_ratio,digits),
+                   phase_samples_q_gap_uclock_vclock=samples)
+        if "clocks" in case:
+            orbits, fields = (u[0],v[0]), (u[1],v[1])
+            clocks,_ = _clocks(orbits,fields,tuple(map(mp.mpf,case["clocks"])),goal)
+            if not all(0 < t < 1 for t in clocks):
+                raise ArithmeticError("early return lies outside the fitted transit")
+            ux, vx = (orbit(t) for orbit,t in zip(orbits,clocks))
+            error = _inf(tuple(x-y for x,y in zip(ux,vx)))
+            width = (start[axis]-ux[1])/1000
+            signs = [_inverse_node1(orbits,fields,clocks,ux[1]+sign*width,goal)[0]
+                     for sign in (1,-1)]
+            if error>goal or width<=0 or signs[0]*signs[1]>=0:
+                raise ArithmeticError("early common-state return lacks a resolved phase bracket")
+            row["early_return"] = dict(clocks=[mp.nstr(t,digits) for t in clocks],
+                                       phase_bracket=[mp.nstr(x,digits) for x in signs],
+                                       state_defect=mp.nstr(error,digits),
+                                       Rmax_over_Rloop=mp.nstr(unit_ratio*clocks[0]/clocks[1],digits))
+        return row
 
 
 def uniform_loops(gap_text, digits, family="reference"):
@@ -344,7 +363,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--fractions",nargs="+",help="endpoint and/or exact ray fractions")
     modes.add_argument("--gap-factors",nargs="+",help="shrink only s-r on the second-pocket reference")
-    modes.add_argument("--leg-case",help="decimal JSON with rho1,rho2,u0 and alpha2 for a one-unit transit")
+    modes.add_argument("--leg-case",help="decimal JSON with rho1,rho2,u0 and alpha2; optional clocks seed an early return")
     modes.add_argument("--uniform-gaps",nargs="+",help="initial logit gaps for the fixed-rate, two-return control")
     parser.add_argument("--uniform-family",choices=UNIFORM_CONTROLS,default="reference",
                         help="double-return family for --uniform-gaps")

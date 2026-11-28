@@ -714,6 +714,121 @@ def restart_growth_bounds():
                       "M":max(w_new),"H":H})
 
 
+def frozen_barrier_diagnostic(case, settings, horizon=2.):
+    """Compare the frozen-M barrier with the native time-dependent h derivative."""
+    r, a, x0 = case.rho1, np.asarray(case.alpha1), np.asarray(case.u0)
+    z0 = logit(x0)
+    w0 = r*f(z0)-a
+    M = max(w0)
+    parameters = {"method":settings.method,"rtol":settings.rtol,"atol":settings.atol,"dense_output":True}
+
+    def physical_rhs(_, y):
+        x, K = y[:2], y[2:].reshape(2,2)
+        p = x*(1.-x)
+        J = np.diag(a*(1.-2.*x))-r*L
+        return np.r_[a*p-r*(L@x),(J@K+np.diag(p)).ravel()]
+
+    first = solve_ivp(physical_rhs,(0.,horizon),np.r_[x0,np.zeros(4)],**parameters)
+    if not first.success:
+        raise NumericalError(first.message)
+
+    def physical_values(t):
+        path = first.sol(t)
+        x, K = path[:2], path[2:].reshape(2,2)
+        p = x*(1.-x)
+        if min(p)<1e-10:
+            raise NumericalError("physical occupancy below barrier replay floor")
+        w = r*(L@x)/p-a
+        if min(w)<=0:
+            raise NumericalError("frozen barrier requires two positive velocities")
+        return p, w, K/p[:,None]
+
+    def scalar_rhs(t, y):
+        p, w, _ = physical_values(t)
+        exchange = r*(p*w)[::-1]/(p*w)
+        A = y[:2]
+        return np.r_[1./w-exchange.sum()*A,exchange*A[::-1]]
+
+    scalar = solve_ivp(scalar_rhs,(0.,horizon),np.zeros(4),**parameters)
+    if not scalar.success:
+        raise NumericalError(scalar.message)
+
+    def score(t):
+        _, w, K = physical_values(t)
+        A, P = scalar.sol(t).reshape(2,2)
+        K_normalized = K/w[:,None]
+        columns_direct = np.r_[K_normalized[0,0]-K_normalized[1,0],K_normalized[1,1]-K_normalized[0,1]]
+        offdiag_direct = K_normalized[[0,1],[1,0]]
+        h = np.linalg.solve(K/t,w)
+        h_prime = h/t-np.linalg.solve(K,h)
+        cross = P/A[::-1]
+        D = A+P[::-1]+P*A/A[::-1]
+        D_prime = 1./w+cross*(1./w-(A/A[::-1])/w[::-1])
+        gap_prime = D_prime-1./M
+        native_gap_prime = 1./h-t*h_prime/h**2-1./M
+        gamma = cross*(h[::-1]/(M*w[::-1])-1./w)-(1./w-1./M)
+        return {"t":t,"w":w,"h":h,"h_over_M":h/M,"h_prime":h_prime,"Gamma":gamma,
+                "A":A,"P":P,"D_prime":D_prime,"active":int(np.argmax(h)),
+                "frozen_denominator_gap_prime":gap_prime,
+                "native_denominator_gap_prime":native_gap_prime,
+                "off_barrier_correction":cross*h[::-1]*(1./M-1./h)/w[::-1],
+                "D_identity_defect":max(abs(D-t/h)),
+                "h_prime_identity_defect":max(abs(h_prime-(h/t)*(1.-h*D_prime))),
+                "max_column_defect":max(abs(np.r_[A-columns_direct,P-offdiag_direct]))}
+
+    times = np.unique(np.r_[np.geomspace(.001,.07,31),np.linspace(.07,horizon,361)])
+    scan = [score(t) for t in times]
+    maxima = []
+    for label, filt in (
+        ("all",lambda row,i:True),
+        ("active",lambda row,i:row["active"]==i),
+        ("active-after-.05",lambda row,i:row["active"]==i and row["t"]>=.05),
+        ("inactive",lambda row,i:row["active"]!=i),
+        ("active-after-.2",lambda row,i:row["active"]==i and row["t"]>=.2),
+        ("active-after-.5",lambda row,i:row["active"]==i and row["t"]>=.5),
+        ("h_i>=.9999M",lambda row,i:row["h_over_M"][i]>=.9999),
+        ("h_i>=.99M",lambda row,i:row["h_over_M"][i]>=.99),
+        ("h_i>=.9M",lambda row,i:row["h_over_M"][i]>=.9),
+        ("h_i>=.5M",lambda row,i:row["h_over_M"][i]>=.5),
+        ("positive-h-prime",lambda row,i:row["h_prime"][i]>1e-8),
+        ("positive-active-h-prime",lambda row,i:row["active"]==i and row["h_prime"][i]>1e-8),
+    ):
+        candidates = [(row,i) for row in scan for i in (0,1) if filt(row,i)]
+        if not candidates:
+            maxima.append({"sector":label,"samples":0})
+            continue
+        worst,i = max(candidates,key=lambda entry:entry[0]["Gamma"][entry[1]])
+        maxima.append({"sector":label,"samples":len(candidates),
+                       "positive_Gamma":sum(row["Gamma"][i]>1e-8 for row,i in candidates),
+                       "component":i,"maximum":worst["Gamma"][i],"time":worst["t"],
+                       "h_over_M":worst["h_over_M"][i],"h_prime":worst["h_prime"][i]})
+    examples = [.01,.05,.3,.7,1.]
+    if horizon==2.:
+        examples.append(2.)
+    if case.name == "horizon-rebound-.2":
+        examples += [.6832915977,.7136363636]
+    if case.name == "horizon-rebound-.02":
+        examples += [.8408044871,.8902692714]
+    logit_replay = solve_flow(r,a,z0,horizon,settings,sensitivities=True,dense_output=True)
+    for t in examples:
+        w = r*logit_replay.f_at(t)-a
+        K = logit_replay.sensitivity_at(t)[:,1:]
+        h_native = np.linalg.solve(K/t,w)
+        h_native_prime = h_native/t-np.linalg.solve(K,h_native)
+        checked = score(t)
+        checked["h_logit_difference"] = checked["h"]-h_native
+        checked["h_prime_logit_difference"] = checked["h_prime"]-h_native_prime
+        yield {"stage":"frozen-barrier-example","case":case._asdict(),"rho":r,"method":settings.method,"rtol":settings.rtol,
+               "atol":settings.atol,"M":M,**checked}
+    yield {"stage":"frozen-barrier-summary","case":case._asdict(),"rho":r,"method":settings.method,
+           "rtol":settings.rtol,"atol":settings.atol,"samples":len(scan),"sectors":maxima,
+           "closest_after_point05":max(
+               ({"time":row["t"],"ratio":max(row["h_over_M"]),"Gamma":row["Gamma"][row["active"]]}
+                for row in scan if row["t"]>=.05),key=lambda e:e["ratio"]),
+           **{name:max(row[name] for row in scan)
+              for name in ("D_identity_defect","h_prime_identity_defect","max_column_defect")}}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case",action="append",default=[],help="exact AttackCase JSON")
@@ -726,6 +841,7 @@ def main():
     parser.add_argument("--variance-swap-controls",action="store_true")
     parser.add_argument("--growth-rows",action="store_true")
     parser.add_argument("--growth-restarts",action="store_true")
+    parser.add_argument("--frozen-barrier",action="store_true")
     parser.add_argument("--growth-horizon",type=float,default=1.,choices=(1.,2.))
     parser.add_argument("--tie-control",action="store_true",
                         help="use r=.8 and alpha1[1]=0 with equal positive initial logit speeds")
@@ -751,6 +867,15 @@ def main():
     if not (0<=args.count<=3000 and 0<=args.ties<=100 and 1<=args.replay<=6
             and 1<=args.optimize_starts<=3 and 1<=args.optimize_steps<=100):
         parser.error("invalid bounded search size")
+    if args.frozen_barrier:
+        cases = [AttackCase(**json.loads(raw)) for raw in args.case] if args.case else [
+            AttackCase(f"horizon-rebound-{label}",rho,rho+.001,(-25.,-4.),(.9997,.91),1.)
+            for label,rho in ((".2",.2),(".02",.02))]
+        for case in cases:
+            for settings in SETTINGS:
+                for row in frozen_barrier_diagnostic(case,settings,args.growth_horizon if args.case else 2.):
+                    emit(row)
+        return
     if args.growth_restarts:
         restart_growth_bounds()
         return
