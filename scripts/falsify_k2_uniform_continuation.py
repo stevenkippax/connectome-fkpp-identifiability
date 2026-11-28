@@ -136,7 +136,44 @@ def _inverse_replay(point, method):
     return {**close, "method": method, "ordinary_unreset": _ordinary_replay(close, method)}
 
 
-def _inverse_lead(left, right, safety):
+def _taylor_inverse(point, digits, *, joint=False):
+    from mpmath import mp
+    from falsify_k2_level_precision import taylor_flow
+
+    with mp.workdps(digits+14):
+        r, s, tau = map(mp.mpf, ("7", "7.1", ".01"))
+        x = tuple(map(mp.mpf, (".22", ".65")))
+        fixed_b = mp.mpf(str(point["b"]))
+        goal = mp.power(10, -digits)
+
+        def measurements(A, b, A2, b2):
+            a, second = (A+b, A-b), (A2+b2, A2-b2)
+            u1, v1 = taylor_flow(x, r, a, 1), taylor_flow(x, s, second, 1)
+            u3, v3 = taylor_flow(u1, r, a, tau), taylor_flow(v1, s, second, tau)
+            deltas = tuple(v-u for u, v in zip(u3, v3))
+            logits = tuple(mp.log1p(d/u)-mp.log1p(-d/(1-u)) for u, d in zip(u3, deltas))
+            return (*tuple(v-u for u, v in zip(u1, v1)), (logits[0]-logits[1])/2,
+                    (logits[0]+logits[1])/2)
+
+        guess = tuple(mp.mpf(str(point[key])) for key in ("A", "b", "A2", "b2"))
+        if joint:
+            exact = tuple(mp.findroot(measurements, guess, tol=goal**2, maxsteps=12))
+        else:
+            def equations(A, A2, b2):
+                return measurements(A, fixed_b, A2, b2)[:3]
+
+            A, A2, b2 = mp.findroot(equations, (guess[0], guess[2], guess[3]), tol=goal**2, maxsteps=12)
+            exact = (A, fixed_b, A2, b2)
+        residual = measurements(*exact)
+        if max(map(abs, residual if joint else residual[:3])) > goal:
+            raise NumericalError("independent physical Taylor equations did not converge")
+        return {"digits": digits, "joint": joint, "A": mp.nstr(exact[0], digits), "b": mp.nstr(exact[1], digits),
+                "A2": mp.nstr(exact[2], digits), "b2": mp.nstr(exact[3], digits),
+                "scan2_residual": [mp.nstr(value, digits) for value in residual[:2]],
+                "contrast_gap": mp.nstr(residual[2], digits), "mean_gap": mp.nstr(residual[3], digits)}
+
+
+def _inverse_lead(left, right, safety, taylor_digits):
     replays = []
     for method in ("DOP853", "Radau"):
         try:
@@ -156,14 +193,18 @@ def _inverse_lead(left, right, safety):
 
             zero = brentq(gap, *sorted(cache), xtol=1e-11, rtol=9e-16)
             gap(zero)
-            replays.append({"method": method, "ends": ends, "candidate": cache[zero],
-                            "ordinary_unreset": _ordinary_replay(cache[zero], method)})
+            result = {"method": method, "ends": ends, "candidate": cache[zero],
+                      "ordinary_unreset": _ordinary_replay(cache[zero], method)}
+            if taylor_digits and method == "Radau":
+                result["physical_taylor_endpoints"] = [_taylor_inverse(end, taylor_digits) for end in ends]
+                result["physical_taylor_joint"] = _taylor_inverse(cache[zero], taylor_digits, joint=True)
+            replays.append(result)
         except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
             replays.append({"method": method, "error": str(exc)})
     return replays
 
 
-def follow_inverse(seed, target, emit, *, verify, safety):
+def follow_inverse(seed, target, emit, *, verify, safety, taylor_digits):
     point = seed
     origin_b = seed["b"]
     oriented = seed if seed["mean_sign"] else None
@@ -180,7 +221,8 @@ def follow_inverse(seed, target, emit, *, verify, safety):
         center = point["A"] if secant is None else point["A"]+secant*(proposed-point["b"])
         radius = max(.08, min(.40, .12+2.*abs(center-point["A"])))
         trial = _inverse_at(proposed, point, guess=center, width=radius)
-        if trial is None or trial["stationary"] or abs(trial["A_offset"]) < safety:
+        if (trial is None or trial["stationary"] or abs(trial["A_offset"]) < safety
+                or trial["A_offset"]*seed["A_offset"] <= 0.):
             failed += 1
             if trial is None:
                 stop = "A_bracket_lost"
@@ -195,10 +237,10 @@ def follow_inverse(seed, target, emit, *, verify, safety):
             if oriented is not None and oriented["mean_sign"]*trial["mean_sign"] < 0:
                 sign_flips += 1
                 emit({"kind": "inverse_mean_sign_bracket", "ends": [oriented, trial],
-                      "independent_refinement": _inverse_lead(oriented, trial, safety)})
+                      "independent_refinement": _inverse_lead(oriented, trial, safety, taylor_digits)})
             oriented = trial
-        emit({"kind": "inverse_point", "target": target, **trial})
         secant = (trial["A"]-point["A"])/(trial["b"]-point["b"])
+        emit({"kind": "inverse_point", "target": target, "A_secant_per_b": secant, **trial})
         point = trial
         stop = "target"
         step = min(nominal, 1.35*step)
@@ -317,14 +359,36 @@ def main():
     parser.add_argument("--A-guard", type=float, default=.005)
     parser.add_argument("--verify", action="store_true", help="tight independent anchored and unreset branch endpoint replays")
     parser.add_argument("--b-target", type=float, action="append", help="inverse continuation target, repeatable")
+    parser.add_argument("--taylor", type=int, default=0, metavar="DIGITS",
+                        help="physical-coordinate Taylor replays on inverse mean brackets or a fixed b window")
     parser.add_argument("--point", type=float, nargs=4, metavar=("A", "C", "B", "RADIUS"),
                         help="scan one fixed (A, c) window for terminal contrast roots")
+    parser.add_argument("--inverse-point", type=float, nargs=3, metavar=("B", "A", "RADIUS"),
+                        help="scan a fixed b window in the original start and re-root A")
     args = parser.parse_args()
     if not 1e-5 <= args.near_c < abs(_C0) or not 0 < args.A_guard < .1:
         parser.error("use near-c between 1e-5 and the named contrast, and a positive A guard below 0.1")
+    if args.taylor and args.taylor < 25:
+        parser.error("use at least 25 digits for physical Taylor verification")
 
     def emit(row):
         print(json.dumps(row, allow_nan=False, separators=(",", ":")), flush=True)
+
+    if args.inverse_point:
+        b, center, radius = args.inverse_point
+        if not all(map(math.isfinite, args.inverse_point)) or radius <= 0.:
+            parser.error("the inverse point window must be finite with positive radius")
+        local = inverse_roots(b, center, radius, samples=9)
+        if not local:
+            emit({"kind": "inverse_point_window", "b": b, "A_center": center, "roots": []})
+        for row in local:
+            answer = {"kind": "inverse_point_window_root", **row}
+            if args.verify:
+                answer["independent_replays"] = [_inverse_replay(row, method) for method in ("DOP853", "Radau")]
+            if args.taylor:
+                answer["physical_taylor"] = _taylor_inverse(row, args.taylor)
+            emit(answer)
+        return
 
     if args.point:
         A, c, center, radius = args.point
@@ -356,7 +420,8 @@ def main():
         current = inverse[0]
         emit({"kind": "seed", "branch": "inverse", **current})
         for target in args.b_target or (4.5, 5., 6., 8., 12., 20.):
-            current, status = follow_inverse(current, target, emit, verify=args.verify, safety=args.A_guard)
+            current, status = follow_inverse(current, target, emit, verify=args.verify, safety=args.A_guard,
+                                             taylor_digits=args.taylor)
             if status != "target":
                 break
         emit({"kind": "summary", "mode": "inverse", "last": current})
