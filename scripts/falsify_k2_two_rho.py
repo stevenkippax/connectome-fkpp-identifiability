@@ -86,35 +86,71 @@ def compact_crossings(report, verbose):
     return out
 
 
-def matched_work(pre, other, rho1, rho2, alpha1, alpha2):
-    """Integrate D(u)·F2(u)-D(v)·F1(v) and its independent squared-field expression."""
+def interval_work(sample, duration, rho1, rho2, alpha1, alpha2):
+    """Integrate the signed work B and squared-field work S over elapsed time.
+
+    sample(times) returns zu, zv and v-u, each shaped (2, len(times)).
+    B-S is quadrature of the combined signed integrand before cancellation
+    between the integrated B and S values. All three use the sampled paths.
+    """
+    duration = float(duration)
+    if not math.isfinite(duration) or duration <= 0.:
+        raise ValueError("duration must be positive and finite")
+    alpha1 = np.asarray(alpha1, dtype=float)[:, None]
+    da = np.asarray(alpha2, dtype=float)[:, None] - alpha1
+    dr = rho2-rho1
+    if duration <= 1.:
+        fractions = np.array([0., *[2.**i for i in range(-12, 0)], .75, 1.])
+        knots = np.unique(duration*fractions)
+    else:
+        # Absolute powers of two resolve short transients independently of the
+        # horizon. Mirror those distances to resolve changes near the final time.
+        distances = np.ldexp(1., np.arange(-12, math.frexp(duration)[1]))
+        distances = distances[distances < duration]
+        knots = np.unique(np.r_[0., distances, .75*duration, duration-distances, duration])
+
     def integrate(order):
-        knots = np.array([0., *[2.**i for i in range(-12, 0)], .75, 1.])
         nodes, weights = np.polynomial.legendre.leggauss(order)
         half = np.diff(knots)[:, None]/2
-        times = ((knots[1:]+knots[:-1])[:, None]/2 + half*nodes).ravel()
+        times = (knots[:-1, None] + half + half*nodes).ravel()
         weights = (half*weights).ravel()
-        zu, zv = pre.at(times), other.at(times)
-        delta = sigmoid_difference(zv, zu)
+        zu, zv, delta = sample(times)
         u_gap, v_gap = sigmoid_difference(zu[0],zu[1]), sigmoid_difference(zv[0],zv[1])
         Lu, Lv = np.stack((u_gap,-u_gap)), np.stack((v_gap,-v_gap))
         Ldelta = delta-delta[::-1]
         dp = (sigmoid(-zu)-sigmoid(zv))*delta
-        dr, da = rho2-rho1, (alpha2-alpha1)[:,None]
         Du = da*sigmoid_prime(zu)-dr*Lu
         Dv = da*sigmoid_prime(zv)-dr*Lv
-        F1v = alpha1[:,None]*sigmoid_prime(zv)-rho1*Lv
-        change_F1 = alpha1[:,None]*dp-rho1*Ldelta
+        F1v = alpha1*sigmoid_prime(zv)-rho1*Lv
+        change_F1 = alpha1*dp-rho1*Ldelta
         change_D = da*dp-dr*Ldelta
         # Reorder the direct difference to avoid subtracting two large work terms.
         direct = np.sum(Du*(Du-change_F1)-change_D*F1v, axis=0)
         squares = np.sum(Du*Du + Dv*Dv, axis=0)
-        return np.array([direct @ weights, squares @ weights])
+        signed_difference = -np.sum(Du*change_F1 + change_D*F1v + Dv*Dv, axis=0)
+        return np.array([direct @ weights, squares @ weights, signed_difference @ weights])
 
-    coarse, fine = integrate(12), integrate(24)
-    return {"direct": fine[0], "sum_of_squares": fine[1],
-            "quadrature_change": float(np.max(np.abs(fine-coarse))),
-            "identity_defect": abs(fine[0]-fine[1])}
+    orders = (12, 24)
+    coarse, fine = map(integrate, orders)
+    names = ("B", "S", "B_minus_S")
+    changes = np.abs(fine-coarse)
+    return {**dict(zip(names, map(float, fine))), "interval": [0., duration],
+            "quadrature_orders": orders, "quadrature_panels": len(knots)-1,
+            "quadrature_change": float(np.max(changes)),
+            "quadrature_change_by_quantity": dict(zip(names, map(float, changes)))}
+
+
+def matched_work(pre, other, rho1, rho2, alpha1, alpha2):
+    """Return the historical work diagnostics for the matched first interval."""
+    def sample(times):
+        zu, zv = pre.at(times), other.at(times)
+        return zu, zv, sigmoid_difference(zv, zu)
+
+    work = interval_work(sample, 1., rho1, rho2, alpha1, alpha2)
+    changes = work["quadrature_change_by_quantity"]
+    return {"direct": work["B"], "sum_of_squares": work["S"],
+            "quadrature_change": max(changes["B"], changes["S"]),
+            "identity_defect": abs(work["B"]-work["S"])}
 
 
 def evaluate(case, settings, *, thorough=False, paths=True):

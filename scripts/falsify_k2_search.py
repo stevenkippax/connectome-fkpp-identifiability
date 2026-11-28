@@ -123,7 +123,7 @@ def score(case, finite=True):
     scale = max(speed, 1e-6)
     ib = p*(h-f_match)
     chart_points = np.concatenate((match, u, other, u+du) if finite else (match, u))
-    scores = {"y0": y[0], "y1": y[1], "Y3_scaled": norm(y)/(scale*min(1.,case.tau)),
+    scores = {"u3_0": u[0], "u3_1": u[1], "y0": y[0], "y1": y[1], "Y3_scaled": norm(y)/(scale*min(1.,case.tau)),
               "ib0": ib[0], "ib1": ib[1], "min_wall": np.min(np.minimum(chart_points,1-chart_points)),
               "match_rank": match[0]-match[1], "terminal_rank": u[0]-u[1],
               "angle1": cosine(y, g), "I1": y @ g,

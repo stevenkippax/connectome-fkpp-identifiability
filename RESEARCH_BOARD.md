@@ -234,3 +234,43 @@ python scripts/falsify_k2_two_rho.py replay --only pairing --only triple-forcing
 python scripts/falsify_k2_two_rho.py replay --only pairing --only triple-forcing --method Radau --rtol 1e-13 --atol 1e-15
 python scripts/falsify_k2_two_rho.py symmetric
 ```
+
+### 2026-11-28 — Signed work on two consecutive intervals
+
+**FALSIFIED** for the proposed obstruction “a genuine match at scans 1 and 2 forces the signed-work equality to fail on every later interval $[1,1+\tau]$.” The same pair satisfies the equality again at two different later times. **C0 remains open.** The state vectors differ at both times.
+
+Let $\Delta\rho=\rho_2-\rho_1$, $\Delta\alpha=\alpha_2-\alpha_1$ and
+$$
+H(x)=-\tfrac12\Delta\rho(x_0-x_1)^2
++\sum_{i=0}^1\Delta\alpha_i(x_i^2/2-x_i^3/3),\qquad
+Q(t)=H(v(t))-H(u(t)).
+$$
+Write $B$ for the signed work and $S$ for the sum of squares defined above. On *any* interval $[a,b]$, the chain rule gives $S-B=Q(b)-Q(a)$. The first two scans match in both coordinates, so $Q(0)=Q(1)=0$. The second equality asks for $Q(1+\tau)=0$. At a genuine state match $Q'=\|F_2-F_1\|^2\ge0$, so the upward crossing below also tests the version that adds the necessary slope sign.
+
+**Reproducible pair.** Set $(\rho_1,\rho_2,\alpha_1,u(0))=(0.0025,0.0077,(6,0.32),(0.05,0.18))$. Define $\alpha_2$ by the unique scan-2 shot. Its first 31 decimal places are $(6.0143296242714136000905755774001,\ 0.3107430171756265377496465219260)$, and the shared scan-2 state is approximately $(0.954728161161060,0.232912352538527)$. Initial speed is $0.289155014264$ and initial heterogeneity is $5.81$. For each row, define $\tau$ by the sign-bracketed root of $Q(1+\tau)$ in the indicated elapsed-time bracket. All state differences use $v-u$.
+
+| Crossing | Elapsed bracket and $Q$ at its ends | $\tau$ | $Q'(1+\tau)$ | $v(1+\tau)-u(1+\tau)$ | State-gap norm |
+| --- | --- | ---: | ---: | --- | ---: |
+| Downward | $[4.5,5.3]$, $(+6.22222659014\,10^{-7},-5.49100873318\,10^{-7})$ | 4.8689029342407055321 | $-1.498293379996\,10^{-6}$ | $(-0.0003514129120821,+0.0049824265775673)$ | 0.00499480386357930 |
+| Upward | $[11.8,13.2]$, $(-7.60232735141\,10^{-9},+3.08057310494\,10^{-8})$ | 11.947607909568582023 | $+4.780302921082\,10^{-8}$ | $(-0.0000577529785402,+0.0000862259963412)$ | 0.000103780195486910 |
+
+**Two independent refits and quadratures.** All first-interval evaluations gave $B_{01},S_{01}=1.20503321128\,10^{-5}$ to the digits shown. Each row below gives the separately integrated second-interval values and the integrated signed defects on both intervals. Neither quadrature uses $H$.
+
+| Solver, relative/absolute tolerance | Crossing | $\tau$ | $B_{12}$ | $S_{12}$ | $(B-S)_{01}$ | $(B-S)_{12}$ |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| DOP853, `1e-12/1e-14` | Down | 4.86890293424165 | 0.000105822858869456 | 0.000105822858869453 | $-1.55\,10^{-18}$ | $+3.18\,10^{-18}$ |
+| Radau, `1e-13/1e-15` | Down | 4.86890293424288 | 0.000105822858869475 | 0.000105822858869474 | $-4.60\,10^{-18}$ | $+1.08\,10^{-18}$ |
+| DOP853, `1e-12/1e-14` | Up | 11.94760790957393 | 0.000125680296166194 | 0.000125680296166200 | $-1.55\,10^{-18}$ | $-5.94\,10^{-18}$ |
+| Radau, `1e-13/1e-15` | Up | 11.94760790958259 | 0.000125680296166210 | 0.000125680296166209 | $-4.60\,10^{-18}$ | $+8.20\,10^{-19}$ |
+
+The largest scan-2 logit shooting defect was $1.78\,10^{-15}$. Reintegrating each original initial-value problem to scan 3 independently reproduced both roots within $1.6\,10^{-11}$ of the physical-coordinate Taylor calculations. The independent Taylor solver refitted the rates using decimal inputs, measured a scan-2 occupancy defect below $5\,10^{-55}$, and reproduced the endpoint gaps and signed brackets. The opposite signs at the bracket endpoints provide the continuity check for each scalar crossing.
+
+The original 96 accepted shots had no resolved post-match sign reversal on their sampled grids. A separate four-population differential-evolution search scored 6,990 of 10,836 evaluations. It minimized $Q/(\|\overline D\|\,\|v-u\|)$, where $\overline D$ is the average of $\nabla H$ on the straight segment between the terminal states. Population 3 reached $-0.3552640$. Rounding its input diffusion, growth and occupancy parameters produced the pair above. The upward crossing leaves a signed transverse displacement of $-0.000103780195486910$ in the orientation $\det(\overline D,v-u)/\|\overline D\|$. A genuine third match would also have to eliminate that displacement.
+
+```sh
+python scripts/falsify_k2_two_interval.py optimize --seed 4032026 --generations 42 --population 9
+python scripts/falsify_k2_two_interval.py replay --only level-return --bracket 4.5 5.3 --method DOP853
+python scripts/falsify_k2_two_interval.py replay --only level-return --bracket 11.8 13.2 --method Radau --rtol 1e-13 --atol 1e-15
+python scripts/falsify_k2_level_precision.py --witness post --bracket 4.5 5.3 --dps 65
+python scripts/falsify_k2_level_precision.py --witness post --bracket 11.8 13.2 --dps 40
+```
