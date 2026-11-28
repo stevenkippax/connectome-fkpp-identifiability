@@ -1412,3 +1412,79 @@ python -B scripts/falsify_k2_clock_precision.py --finite-horizon-case '{"rho1":0
 python -B scripts/falsify_k2_clock_precision.py --finite-horizon-case '{"rho1":0.02,"rho2":0.01424349947032,"alpha1":[-25,-4],"u0":[0.9997,0.91],"times":[0.9026962743453675,1.3889127557091538]}' --digits 32 48
 python -B scripts/falsify_k2_clock_precision.py --finite-horizon-case '{"rho1":0.014711821433303317,"rho2":0.024711821433303317,"alpha1":[-27.809883724857077,-5.694225447161046],"u0":[0.00007100827507887237,0.10235458831322918],"times":[0.09686681965903102,0.49626013414134265]}' --digits 32 48
 ```
+
+### 2026-11-28 — Finite-rate search with one fitted growth coefficient held equal
+
+**C0 passes this numerical search. The general finite two-rate problem remains open.** For each fixed true model and rival diffusion, we solved for the rival growth vector $b_s(T)$ at a range of horizons. On intervals where one coefficient turned, we solved $b_{s,i}(A)=b_{s,i}(B)$ and looked for a zero of the other coefficient’s difference. The search also tested intersections of the two-dimensional curves directly. For comparison across diffusion gaps, write $\beta(T)=r[b_s(T)-\alpha]/(s-r)$.
+
+The survey resolved 42 of 44 profiles, with 1,477 accepted one-coordinate equalities and 26 equalities at preselected first horizons. Neither the companion-coordinate tests nor the direct curve search found an intersection. The survey used both faster and slower rivals and required $\tau>0.09$ and base-orbit displacement above $0.0005$ on each interval to separate its candidates from coincident scans. The two unresolved profiles had $r=0.001$, $s-r=0.005,0.01$. At their fixed first horizon $A=1.0826931697969142$, separate rate continuations and Radau refits located the required canonical node-0 growth at $-143.6852820103$ and $-260.2522268703$, respectively, both beyond the allowed magnitude 50. Both methods reproduced these values with maximum scan-2 logit defect below $10^{-13}$. The other horizons on these two profiles remain unclassified.
+
+The smallest companion gap in this survey was on the restarted trajectory with $x(0)=(0.00007100827507887237,0.10235458831322918)$. Take $r=0.014711821433303317$, $s=r+0.01$, $\alpha=(-27.809883724857077,-5.694225447161046)$, $A=0.15959903093343253$ and the later root of $b_{s,0}(B)=b_{s,0}(A)$ near $0.1778438273$. In scan units the rates are $(0.002347992444020912,0.003943982753355237)$, the two growth vectors are $(-4.4384304928586265,-0.90879286328339446)$ and $(-6.865479905354564,-0.90707858696036832)$, and $\tau=0.11431646071572324$. The base moved $0.00416390$ on the last interval. Reintegrating both original initial-value problems gave the following signed differences, rival minus base.
+
+| Method, relative/absolute tolerance | $\Delta\beta_0$ | $\Delta\beta_1$ | Max scan-2 state defect | Scan-3 state difference |
+| --- | ---: | ---: | ---: | --- |
+| DOP853, `1e-12/1e-14` | $+4.3\,10^{-14}$ | $-0.0000471993461131$ | $2.0\,10^{-14}$ | $(+1.20851\,10^{-10},+2.17310694\,10^{-7})$ |
+| Radau, `1e-13/1e-15` | $+7.5\,10^{-14}$ | $-0.0000471993459851$ | $4.1\,10^{-16}$ | $(+1.20852\,10^{-10},+2.17310692\,10^{-7})$ |
+
+An independent physical Taylor refit bracketed the first growth difference between $-1.25778782\,10^{-9}$ and $+2.19606139\,10^{-9}$ at $B=0.17784382,0.17784384$. Its root was $B=0.17784382728340176794795915383316675$. On that root, 32- and 48-digit replays both gave $\Delta\beta_1=-0.0000471993459473764024$ and third-state distance $2.17310726093747\,10^{-7}$. The 48-digit fit gave $|\Delta\beta_0|<5\,10^{-52}$.
+
+```sh
+python -B scripts/falsify_k2_finite_horizon_shooting.py --slower
+python -B scripts/falsify_k2_finite_horizon_shooting.py --low-rate-anchor
+python -B scripts/falsify_k2_finite_horizon_shooting.py --pair two-sided-restart .01 .15959903093343253 .1778438273 --match-coordinate 0
+python -B scripts/falsify_k2_clock_precision.py --finite-horizon-case '{"rho1":0.014711821433303317,"rho2":0.024711821433303317,"alpha1":[-27.809883724857077,-5.694225447161046],"u0":[0.00007100827507887237,0.10235458831322918],"times":[0.15959903093343253,0.17784382728340176794795915383316675480563772052503]}' --digits 32 48
+```
+
+#### Following an equal first coefficient down to the minimum scan spacing
+
+We separately fixed $r=0.02$, $\alpha=(-25,-4)$, $x(0)=(0.9997,0.91)$ and $A=0.9026962743453675$. At each requested $\tau$ we set $B=A(1+\tau)$ and varied the rival rate to retain $b_{s,0}(A)=b_{s,0}(B)$. This removes the survey's $\tau>0.09$ cut. The companion secant $[\beta_1(B)-\beta_1(A)]/(B-A)$ stayed negative at all six sampled spacings $0.3,0.18,0.06,0.012,0.003,0.001$, ranging from $-0.02387298$ to $-0.03433270$. Using a secant keeps the missing coefficient measurable as the horizons approach one another.
+
+| $\tau$ | Rival increment $s-r$, DOP853 / Radau | Companion secant, DOP853 / Radau | Scan-3 second-node difference, DOP853 / Radau |
+| ---: | --- | --- | --- |
+| .18 | .00196940447599 / .00196940447546 | −.0265309558432 / −.0265309558469 | $+4.8237483173\,10^{-5}$ / $+4.8237483144\,10^{-5}$ |
+| .001 | .00991912137408 / .00991912130226 | −.0343327000384 / −.0343326999526 | $+2.2813917216\,10^{-6}$ / $+2.2813915873\,10^{-6}$ |
+
+At $\tau=0.001$, the node-0 secant changed sign across $s-r\in[0.00991908133872612,0.00991916133872612]$. The two endpoint slopes of $\beta_0$ were $-0.0285629$ and $+0.0283544$, confirming an interior turn. The base state moved $0.000605716727454$. The Radau canonical tuple is $(0.01805392548690735,0.02700787933123818,(-22.567406858634186,-3.61078509738147),(-32.36687092117456,-3.5857412673188254),(0.9997,0.91),0.0010000000000001152)$. Both original physical IVPs matched scan 2 within $1.15\,10^{-13}$. Independently averaging the companion derivative along the interval gave $-0.0343327000273$ and $-0.0343326999765$ in the two methods. Run `python -B scripts/falsify_k2_finite_horizon_shooting.py --fold-branch`.
+
+### 2026-11-28 — Terminal speed ordering for two finite rates
+
+For a pair fitted at $T=1$, write $w_r=-\dot z_r(1)$, $w_s=-\dot z_s(1)$ for the terminal logit decline speeds, and $\hat h=r(\alpha_2-\alpha_1)/(s-r)-\alpha_1$. Antigravity's finite-rate proposal predicts $\max\hat h>\max w_r>\max w_s$ on declining fits with both components of $\hat h$ positive.
+
+**Numerical PASS for both strict inequalities on 3,015 qualified pairs in 163 families.** The fastest terminal node switched between the two models on 194 pairs. On 383 pairs the two terminal speeds of at least one model lay within 1% of each other. Both models passed the physical initial-speed and heterogeneity exclusions. Both start and end logit decline speeds and both components of $\hat h$ exceeded $2\,10^{-8}$. Eight selected pairs also had positive physical-coordinate decline speeds at all 201 replay samples. These tests concern the first two scans. Both witnesses below admit $\tau=1$.
+
+| Tightest inequality | $(r,s)$ and $x(0)$ | $(\alpha_1,\alpha_2)$ | Positive margin, DOP853 / Radau |
+| --- | --- | --- | --- |
+| $\max w_r-\max w_s$ | $(0.012714298356099414,0.01284144133966041)$, $(0.021898310356780235,0.5153017639098558)$ | $(-25.291276919655044,0.02272450016669533)$, $(-25.544172816059323,0.02298645267942449)$ | $2.3283792942\,10^{-7}$ / $2.3283792959\,10^{-7}$ from physical endpoints |
+| $\max\hat h-\max w_r$ | $(0.2137125175968928,0.6659832201729965)$, $(0.9891418200047637,0.6946576585646249)$ | $(5.847854391766441,-0.29691694086417103)$, $(18.223846023522302,-0.9248107998498246)$ | $9.1895125766\,10^{-6}$ / $9.1895125753\,10^{-6}$ |
+
+The active component of $w_r-\hat h$ stayed negative on this sample. Its closest value to zero was $-9.1895125753\,10^{-6}$ on the second witness. At the single-rate limit, 19 of 162 local profiles had positive diffusion derivative of an individual terminal speed within 5% of the maximum. The maximizing component's derivative stayed nonpositive on all 162. Reproduce with `python -B scripts/falsify_k2_endpoint_speed.py --count 150 --ties 48 --archive 34 --samples 14 --seed 20261231`. The replay tolerances were `1e-12/1e-14` for DOP853 and `1e-13/1e-15` for Radau.
+
+### 2026-11-28 — Signed integral for the second fitted growth coefficient
+
+The earlier two-interval signed-work equality admits two false returns on one fitted pair. The new test starts with an equality of the first **fitted growth coefficient** at horizons $A<B$. Its full signed integral equals the scaled difference in the second fitted growth coefficient. [Earlier signed-work witnesses](#2026-11-28--signed-work-on-two-consecutive-intervals)
+
+Let $K_s(T)=\partial_{b} z_s(T;b_s(T))$ denote the terminal logit growth Jacobian, $m=K_{s,00}/K_{s,01}$ and $\hat h=\beta-\alpha$. On a pair with $\hat h_0(A)=\hat h_0(B)$ we measured the two terms independently of the endpoint difference,
+
+$$R=\int_A^B m'(T)[\hat h_0(T)-\hat h_0(A)]\,dT,\qquad D=\int_A^B\frac{\hat h_0(T)-w_{r,0}(T)}{K_{s,01}(T)}\,dT,\qquad \Delta\hat h_1=R-D.$$
+
+**Numerical PASS for $R-D<0$ on four valleys and one peak.** All five started at $x(0)=(0.9997,0.91)$ with $\alpha=(-25,-4)$. A valley or peak describes the first fitted coefficient between its two equal endpoint values. The DOP853 results below use separately integrated sensitivities and Gauss–Legendre quadrature. Columns $R,D$ and the directly refitted $\Delta\hat h_1$ are in the original time units.
+
+| Shape | $r$ | $s-r$ | $A$ | $B$ | $R$ | $D$ | Direct $\Delta\hat h_1$ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Valley | .02 | .0001 | .9026962743453675 | 1.34756486400 | +.010211793 | +.019460515 | −.009248722 |
+| Valley | .02 | .001 | .9026962743453675 | 1.15396257624 | +.004045133 | +.010149901 | −.006104768 |
+| Valley | .02 | .005 | .855 | 1.10352034091 | +.004299897 | +.011311097 | −.007011200 |
+| Valley | .02 | .01 | .83 | 1.08208010041 | +.004221370 | +.012159209 | −.007937839 |
+| Peak | .2 | .001 | 1.73 | 2.25179775933 | −.000043334 | +.039257274 | −.039300607 |
+
+**FALSIFIED for pointwise positive drag on arbitrary equal-coordinate intervals.** On the first valley $\hat h_0-w_{r,0}$ changed from positive to negative near $T=1.00535721$. Each valley exhibited the same reversal. Node 1 had larger $\hat h$ throughout the sampled valleys, which places them outside the proposed sufficient condition that node 0 stay maximal. The peak had $m'<0$ and $\hat h_0-w_{r,0}>0$ at every sampled time. A crossing in an untested family would still require the signed integral to vanish.
+
+The first valley had the largest sampled cancellation ratio, $R/D=0.52474422$. A separate Radau integration and Newton fit in original occupancy coordinates gave $B=1.347564865460129$, $R=0.0102117927175$, $D=0.0194605150497$ and $\Delta\hat h_1=-0.0092487222129$. The zero of the drag density was at $T=1.00535720920$. Its canonical two-rate witness is $(0.01805392548690735,0.018144195114341885)$, $\alpha_1=(-22.567406858634186,-3.61078509738147)$, $\alpha_2=(-22.66315574581588,-3.610557892641792)$, $x(0)=(0.9997,0.91)$, $\tau\simeq0.49282201$. The worst sampled endpoint-fit defect in the Radau replay was $2.28\,10^{-15}$.
+
+For the peak, the independent physical Radau fit gave $B=2.251797757347624$, $R=-0.0000433337729071$, $D=0.0392572735366$ and $\Delta\hat h_1=-0.0393006073071$. Here the difference between direct gap and integrated $R-D$ was $2.42\,10^{-12}$. The normalized rates were $(0.346,0.34773)$ with $\alpha_1=(-43.25,-6.92)$, $\alpha_2=(-43.4288963482,-6.91686349775)$ and $\tau\simeq0.30161720$. These replays used DOP853 at `1e-12/1e-14` and Radau at `1e-13/1e-15`.
+
+```sh
+python -B scripts/falsify_k2_horizon_rotation.py --reference-set --solver DOP853 --order 8 --samples 17
+python -B scripts/falsify_k2_horizon_rotation.py --solver Radau --gaps .0001 --order 8 --samples 17
+python -B scripts/falsify_k2_horizon_rotation.py --peak --solver Radau --gaps .001 --order 8 --samples 17
+```
