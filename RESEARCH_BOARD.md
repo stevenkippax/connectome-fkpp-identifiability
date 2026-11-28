@@ -354,3 +354,24 @@ for seed in 20261129 20261130 20261131 20261132; do python scripts/falsify_k2_ma
 python scripts/falsify_k2_max_pairing.py stiff
 python scripts/falsify_k2_collinearity.py
 ```
+
+### 2026-11-28 — Monotone phase intersections and comparison at known times
+
+**C7b geometric separation is FALSIFIED even in strict Regime A.** Take $\rho_1=0.17547888270240236$, $\rho_2=0.610846949612748$, $\alpha_1=(-0.8200660799064746,0.22245347319900513)$ and $u(0)=(0.4118196202660086,0.8596866209374964)$. The scan-2 shot gives $\alpha_2=(-1.740476492567676,1.705637267698548)$ and $\delta=(0.320076891978,0.267527400441)$. The two physical velocities at scan 2 are $(-0.08717294450,-0.05291804964)$ and $(-0.06602836480,-0.03912626180)$. Both trajectories decrease strictly in both coordinates after scan 2.
+
+Both reach the interior point $(0.259493903283,0.774089653364)$. The normalized crossing determinant is 0.02182272079. The times in the table are measured **after** scan 2.
+
+| Independent scan-2 shot and event solve | Time on $u$ | Time on $v$ | Clock lag | Scan-2 logit defect |
+| --- | ---: | ---: | ---: | ---: |
+| DOP853, `1e-13/1e-15` | 0.628307330467 | 1.247653280189 | +0.619345949721 | $2.23\,10^{-16}$ |
+| Radau, `1e-13/1e-15` | 0.628307330450 | 1.247653280130 | +0.619345949681 | $6.67\,10^{-16}$ |
+
+The scout found one such crossing among 75 fitted monotone cases. Reflection $u\mapsto1-u$, $\alpha\mapsto-\alpha$ gives an increasing pair with the same lag. In 54 continuation checkpoints around the original crossing the lag stayed positive. The smallest resolved lag was 0.00477599, at elapsed times 0.01402755 and 0.01880354, approaching the shared scan. The proposed **nonzero clock lag** and C0 both survive this search.
+
+Two separate searches targeted a genuine same-time match. On 283 pairs of scan states, 9,537 fitted rates gave 5,518 samples in 225 stable branches at the all-zero or all-one equilibrium. No nonadjacent chords crossed in the plane of the dominant linearized eigenvalue and the log ratio of its eigenvector components. These quantities describe the asymptotic approach to a boundary. An independent search compared the winding of the finite-time residual around two nested rectangles in the growth parameters. Of 75 slices, 21 resolved both contours and returned zero net winding on the annulus. Eight contours were unresolved, 44 did not pass the bounded-shooting check and two near-uniform slices were excluded. Zero net winding allows zeros of opposite index.
+
+```sh
+python scripts/falsify_k2_async_intersections.py --case '{"name":"regime-a-15","rho1":0.17547888270240236,"rho2":0.610846949612748,"alpha1":[-0.8200660799064746,0.22245347319900513],"u0":[0.4118196202660086,0.8596866209374964],"tau":18}' --regime-a --samples 256 --horizon 12 --method both --rtol 1e-13 --atol 1e-15 --state-atol 1e-12
+python scripts/falsify_k2_perron_tail.py --count 280 --rho-count 36
+python scripts/falsify_k2_equilibrium_winding.py --count 75 --per-edge 8 --depth 3
+```

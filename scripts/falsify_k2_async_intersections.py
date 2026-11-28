@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 import json
 import math
+import random
 
 import numpy as np
 from scipy.optimize import least_squares
@@ -105,7 +106,24 @@ def _refine(left, right, start, gap, tangent, state_atol):
         jac=lambda q: tangent(left+span*q)*span/scale,
         bounds=(0., 1.), ftol=1e-12, xtol=1e-12, gtol=1e-12, max_nfev=40,
     )
-    return left+span*solved.x
+    times = left+span*solved.x
+    # A nearly parallel pair can meet the least-squares gradient tolerance
+    # before the physical residual is small. Polish within the seed window.
+    for _ in range(4):
+        residual = gap(times)
+        defect = np.linalg.norm(residual, ord=np.inf)
+        if defect <= state_atol/16.:
+            break
+        try:
+            trial = times-np.linalg.solve(tangent(times), residual)
+        except np.linalg.LinAlgError:
+            break
+        if not np.all((left < trial) & (trial < right)):
+            break
+        if not np.linalg.norm(gap(trial), ord=np.inf) < defect:
+            break
+        times = trial
+    return times
 
 
 def _verify(times, horizon, physical, gap, tangent, origins, state_atol, wall_floor, angle_floor, speed_floor):
@@ -263,7 +281,43 @@ def find_async_intersections(path_u, path_v, velocity_u, velocity_v, horizon, *,
     }
 
 
-def _matched_paths(case, settings, duration):
+def _regime_facts(r, s, a, b, velocity_u, velocity_v):
+    delta = (r/s)*b-a
+    regime_a = bool(np.min(np.abs(delta)) > 1e-9 and delta[0]*delta[1] > 0.)
+    velocities = np.r_[velocity_u, velocity_v]
+    cone = None
+    if min(velocities) > 1e-9:
+        cone = "increasing"
+    if max(velocities) < -1e-9:
+        cone = "decreasing"
+    facts = {"delta_rate": delta.tolist(), "regime_a": regime_a, "monotone_cone": cone,
+             "scan2_velocity_u": velocity_u.tolist(), "scan2_velocity_v": velocity_v.tolist(),
+             "perron_return_prediction": False}
+    if cone is None:
+        return facts
+    slope_difference = velocity_v[1]/velocity_v[0] - velocity_u[1]/velocity_u[0]
+    wall = 1 if cone == "increasing" else 0
+    da, db = (-a, -b) if wall == 1 else (a, b)
+
+    def stability(d, rho):
+        return float((d[0]+d[1])/2.-rho + math.hypot(rho, (d[0]-d[1])/2.))
+
+    def ratio(d, rho):
+        return math.exp(-math.asinh((d[0]-d[1])/(2.*rho)))
+
+    eigs = [stability(da, r), stability(db, s)]
+    perron_difference = ratio(db, s) - ratio(da, r)
+    # Equal signs of the two slopes predict opposite graph ordering at the
+    # scan and the wall, provided both paths reach that stable corner.
+    predicted = (regime_a and max(eigs) < -1e-9 and slope_difference*perron_difference > 0.
+                 and min(abs(slope_difference), abs(perron_difference)) > 1e-8)
+    facts.update(monotone_wall=wall, wall_max_eigenvalues=eigs,
+                 scan2_slope_difference=float(slope_difference), perron_slope_difference=perron_difference,
+                 perron_return_prediction=bool(predicted))
+    return facts
+
+
+def _matched_paths(case, settings, duration, *, require_regime_a=False, perron_only=False):
     r, s = case.rho1, case.rho2
     alpha1 = np.asarray(case.alpha1)
     start = logit(case.u0)
@@ -274,6 +328,14 @@ def _matched_paths(case, settings, duration):
         raise NumericalError("excluded initial equilibrium or homogeneous path")
     match = solve_flow(r, alpha1, start, 1., settings, sensitivities=True)
     shot = shoot_alpha(s, start, match.z, alpha1+(s-r)*branch_derivative(match), settings)
+    facts = _regime_facts(r, s, alpha1, shot.alpha, initial_velocity(r, alpha1, match.z),
+                          initial_velocity(s, shot.alpha, shot.flow.z))
+    metadata = {"case": case._asdict(), "alpha2": shot.alpha.tolist(),
+                "scan2_logit_mismatch": float(np.max(np.abs(shot.residual))), **facts}
+    if require_regime_a and not (facts["regime_a"] and facts["monotone_cone"]):
+        return None, {**metadata, "screened": "outside_aligned_monotone_regime_a"}
+    if perron_only and not facts["perron_return_prediction"]:
+        return None, {**metadata, "screened": "no_perron_return_prediction"}
     u = solve_flow(r, alpha1, match.z, duration, settings, dense_output=True)
     v = solve_flow(s, shot.alpha, shot.flow.z, duration, settings, dense_output=True)
 
@@ -285,19 +347,22 @@ def _matched_paths(case, settings, duration):
         return at
 
     callbacks = (u.at, v.at, velocity(u, r, alpha1), velocity(v, s, shot.alpha))
-    return callbacks, {"case": case._asdict(), "alpha2": shot.alpha.tolist(),
-            "scan2_logit_mismatch": float(np.max(np.abs(shot.residual))),
-            "methods": [u.method, v.method]}
+    return callbacks, {**metadata, "methods": [u.method, v.method]}
 
 
 def _state_atol(settings):
     return max(1e-10, 8.*settings.rtol, 8.*settings.atol)
 
 
-def matched_intersections(case, settings=DEFAULT_SETTINGS, *, horizon=None, **options):
+def matched_intersections(case, settings=DEFAULT_SETTINGS, *, horizon=None, require_regime_a=False,
+                          perron_only=False, **options):
     """Fit scan 2 and continue the two fitted paths from their own endpoints."""
     duration = case.tau if horizon is None else horizon
-    callbacks, metadata = _matched_paths(case, settings, duration)
+    callbacks, metadata = _matched_paths(case, settings, duration, require_regime_a=require_regime_a,
+                                        perron_only=perron_only)
+    if callbacks is None:
+        return {"elapsed_interval": [0., duration], "candidate_pairs": 0, "attempted": 0,
+                "truncated": False, "rejected": {}, "duplicate_pairs": 0, "intersections": [], **metadata}
     options.setdefault("state_atol", _state_atol(settings))
     return {**find_async_intersections(*callbacks, duration, logits=True, **options), **metadata}
 
@@ -321,8 +386,10 @@ def _parameter(case, parameter, value=None):
     return case._replace(**{field: value})
 
 
-def _nearby_intersection(case, settings, duration, previous, state_atol):
-    callbacks, metadata = _matched_paths(case, settings, duration)
+def _nearby_intersection(case, settings, duration, previous, state_atol, require_regime_a):
+    callbacks, metadata = _matched_paths(case, settings, duration, require_regime_a=require_regime_a)
+    if callbacks is None:
+        return None, metadata["screened"]
     _, physical, origins, gap, tangent = _trajectory_callbacks(*callbacks, logits=True)
     start = np.array([previous["t_u"], previous["t_v"]])
     window = .30*start
@@ -330,11 +397,13 @@ def _nearby_intersection(case, settings, duration, previous, state_atol):
                     gap, tangent, state_atol)
     event, reason = _verify(times, duration, physical, gap, tangent, origins, state_atol, 1e-7, 1e-4, 1e-8)
     if event is not None and event["scaled_det"]*previous["scaled_det"] > 0.:
-        return {**event, "alpha2": metadata["alpha2"], "scan2_logit_mismatch": metadata["scan2_logit_mismatch"]}, None
+        fields = ("alpha2", "scan2_logit_mismatch", "delta_rate", "regime_a", "monotone_cone")
+        return {**event, **{key: metadata[key] for key in fields}}, None
     return None, reason or "changed_tangent_orientation"
 
 
-def trace_branch(case, events, settings, parameter, target, duration, steps=12, state_atol=None, emit=None):
+def trace_branch(case, events, settings, parameter, target, duration, steps=12, state_atol=None, emit=None,
+                 *, require_regime_a=False):
     """Follow one nearby crossing, retaining steps only when all solvers agree."""
     if not 1 <= len(settings) <= 2 or set(events) != set(settings) or steps < 1:
         raise ValueError("use one or two matching event/solver entries and positive steps")
@@ -366,7 +435,7 @@ def trace_branch(case, events, settings, parameter, target, duration, steps=12, 
         try:
             for method, controls in settings.items():
                 event, reason = _nearby_intersection(varied, controls, duration, previous[method],
-                                                     state_atol or _state_atol(controls))
+                                                     state_atol or _state_atol(controls), require_regime_a)
                 if event is None:
                     break
                 trial[method] = event
@@ -396,8 +465,9 @@ def trace_branch(case, events, settings, parameter, target, duration, steps=12, 
         step = math.copysign(min(abs(step_max), 1.25*abs(step)), step_max)
     else:
         misses["trace_attempt_budget"] += 1
+    reached = bool(abs(target-current) <= max(_EPS*abs(target)*8., 1e-15))
     return {"kind": "trace_summary", "parameter": parameter, "target": target, "case": case._asdict(),
-            "initial": origin, "last": current, "reached_target": abs(target-current) <= max(_EPS*abs(target)*8., 1e-15),
+            "initial": origin, "last": current, "reached_target": reached,
             "accepted_steps": count, "failed_steps": dict(misses), "clock_sign_changes": sign_changes,
             "last_events": previous}
 
@@ -420,6 +490,34 @@ def _survey_cases(seed, random_count, selectors, explicit):
     return [cases[name] for name in priority] + [
         case for name, case in cases.items() if name.startswith(("moderate-", "interior-"))
     ]
+
+
+def _regime_cases(seed, count):
+    from falsify_k2_cases import AttackCase
+
+    fixed = [
+        AttackCase("parallel-jump", .2, .5, (.75, -.28), (.7, .2), 18.),
+        AttackCase("parallel-reflected", .2, .5, (-.75, .28), (.3, .8), 18.),
+        AttackCase("regime-growth", .1, .15, (.8, .3), (.2, .65), 18.),
+        AttackCase("regime-decay", .1, .15, (-.8, -.3), (.8, .35), 18.),
+    ]
+    rng = random.Random(seed)
+    for i in range(count-len(fixed)):
+        name = f"regime-a-{i:02d}"
+        if i % 3 == 0:
+            r, s = rng.uniform(.13, .27), rng.uniform(.35, .65)
+            a = rng.uniform(.56, .94), rng.uniform(-.42, -.10)
+            start = rng.uniform(.58, .80), rng.uniform(.12, .35)
+        else:
+            r = math.exp(rng.uniform(math.log(.03), math.log(1.4)))
+            s = min(4., r*math.exp(rng.uniform(.15, 1.3)))
+            slow = rng.uniform(.15, .85)
+            a = slow+rng.uniform(.1, 1.25), slow
+            start = rng.uniform(.13, .39), rng.uniform(.49, .78)
+        if i % 2 == 1:
+            a, start = tuple(-value for value in a), tuple(1.-value for value in start)
+        fixed.append(AttackCase(name, r, s, a, start, 18.))
+    return fixed[:count]
 
 
 def _cross_checked(rows):
@@ -445,13 +543,16 @@ def main():
     parser.add_argument("--rtol", type=float, help="override both solvers' relative tolerance")
     parser.add_argument("--atol", type=float, help="override both solvers' absolute tolerance")
     parser.add_argument("--state-atol", type=float, help="physical error budget for event checks")
+    parser.add_argument("--regime-a", action="store_true", help="require same-sign delta and aligned monotone tails")
+    parser.add_argument("--regime-a-count", type=int, default=0, help="replace default cases with a bounded Regime A scout")
+    parser.add_argument("--perron-only", action="store_true", help="solve tails only for the stable-wall slope predictor")
     parser.add_argument("--trace-parameter", choices=tuple(_TRACE_PARAMETERS))
     parser.add_argument("--trace-to", type=float, action="append", default=[])
     parser.add_argument("--trace-steps", type=int, default=12, help="nominal continuation steps per target")
     args = parser.parse_args()
-    if args.samples < 4 or args.random_count < 0 or (
+    if args.samples < 4 or min(args.random_count, args.regime_a_count) < 0 or (
             args.horizon is not None and (not math.isfinite(args.horizon) or args.horizon <= 0.)):
-        parser.error("use at least four samples, nonnegative random-count and a positive finite horizon")
+        parser.error("use at least four samples, nonnegative counts, and a positive finite horizon")
     if (args.rtol is not None and not 0. < args.rtol <= 1e-12
             or args.atol is not None and not 0. < args.atol <= 1e-14
             or args.state_atol is not None and not 0. < args.state_atol < .5):
@@ -465,6 +566,10 @@ def main():
         parser.error(f"unknown case {exc}")
     except (TypeError, ValueError) as exc:
         parser.error(f"invalid case: {exc}")
+    if args.regime_a_count:
+        if args.only or args.case:
+            parser.error("regime-a-count replaces the case selectors and custom cases")
+        cases = _regime_cases(args.seed, args.regime_a_count)
 
     def emit(row):
         print(json.dumps(row, allow_nan=False, separators=(",", ":")), flush=True)
@@ -484,12 +589,16 @@ def main():
         for method, settings in controls.items():
             options = {} if args.state_atol is None else {"state_atol": args.state_atol}
             try:
-                row = matched_intersections(case, settings, horizon=args.horizon, samples=args.samples, **options)
+                row = matched_intersections(case, settings, horizon=args.horizon, samples=args.samples,
+                                            require_regime_a=args.regime_a or bool(args.regime_a_count),
+                                            perron_only=args.perron_only, **options)
             except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
                 row = {"case": case._asdict(), "error": str(exc)}
                 counts["failed"] += 1
             else:
-                counts["successful"] += 1
+                counts["screened" if "screened" in row else "successful"] += 1
+                counts["fitted_regime_a_monotone"] += bool(row["regime_a"] and row["monotone_cone"])
+                counts["perron_predictions"] += row["perron_return_prediction"]
                 counts["candidate_pairs"] += row["candidate_pairs"]
                 counts["attempted"] += row["attempted"]
                 counts["intersections"] += len(row["intersections"])
@@ -523,7 +632,8 @@ def main():
         duration = case.tau if args.horizon is None else args.horizon
         for target in args.trace_to:
             emit(trace_branch(case, best_off_clock["events"], controls, args.trace_parameter,
-                              target, duration, args.trace_steps, args.state_atol, emit))
+                              target, duration, args.trace_steps, args.state_atol, emit,
+                              require_regime_a=args.regime_a or bool(args.regime_a_count)))
 
 
 if __name__ == "__main__":
