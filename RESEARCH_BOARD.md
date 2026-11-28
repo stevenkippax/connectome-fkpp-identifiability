@@ -375,3 +375,26 @@ python scripts/falsify_k2_async_intersections.py --case '{"name":"regime-a-15","
 python scripts/falsify_k2_perron_tail.py --count 280 --rho-count 36
 python scripts/falsify_k2_equilibrium_winding.py --count 75 --per-edge 8 --depth 3
 ```
+
+### 2026-11-28 — A stiff third-scan contrast match breaks the signed mean rule
+
+**C8 is FALSIFIED.** Write $A=(\alpha_{1,0}+\alpha_{1,1})/2$, $b=(\alpha_{1,0}-\alpha_{1,1})/2$ and $A_{\rm eq}=\rho_1(f_0(u(0))+f_1(u(0)))/2$. Let $m=(z_0+z_1)/2$ and $c=z_0-z_1$, with $\Delta$ denoting the second trajectory minus the first. The proposal was that at every post-match $\Delta c=0$, the product $(A-A_{\rm eq})\Delta m$ is strictly negative. It survived 37 ordinary and 22 targeted contrast roots before the following positive result.
+
+Take $(\rho_1,\rho_2,u(0),\tau)=(7,7.1,(0.22,0.65),0.01)$, $A=-1$ and $b=2.852640211702494507612778629585866\ldots$. Define $b$ by the contrast root in $[2,3]$ and $\alpha_2$ by the unique scan-2 shot. The contrast brackets have opposite signs, $-2.78353\,10^{-8}$ and $+8.30319\,10^{-9}$, with slope $+5.23642\,10^{-8}$ at the root. Thus $\alpha_1=(A+b,A-b)$, $\alpha_2=(1.8905111106418969866,-3.8963031680432452592)$ and $A-A_{\rm eq}=1.155011655011655\ldots$. The initial physical speed is 5.11661004.
+
+| Independent refit | $b$ | $\Delta m$ | $(A-A_{\rm eq})\Delta m$ | Max scan-2 defect |
+| --- | ---: | ---: | ---: | ---: |
+| DOP853, `1e-12/1e-14` | 2.852640214598 | $+1.2128636691\,10^{-5}$ | $+1.4008716737\,10^{-5}$ | $5.56\,10^{-15}$ in logits |
+| Radau, `1e-13/1e-15` | 2.852640211837 | $+1.2128636675\,10^{-5}$ | $+1.4008716719\,10^{-5}$ | $3.34\,10^{-15}$ in logits |
+| Physical Taylor, 67 and 83 working digits | 2.852640211702494508 | $+1.2128636674081\,10^{-5}$ | $+1.4008716717966\,10^{-5}$ | $<1.56\,10^{-63}$ in occupancies |
+
+The scan-3 states are $(0.286979011033982,0.211992836265222)$ and $(0.286981492826994,0.211994862383781)$, a distance of $3.20381850\,10^{-6}$. Unreset integrations from $t=0$ gave absolute contrast defects $4.00\,10^{-15}$ and $2.23\,10^{-16}$ with the two SciPy solvers.
+
+The nonstationary contrast root persists through $A=A_{\rm eq}=-2.155011655011655\ldots$. Here $b=2.1216915972992903591$, $\alpha_2=(-0.00550232763376887,-4.309531438738325)$, the initial speed is 4.98894805, and $\Delta m=+1.17613058585\,10^{-5}$. At offsets $A-A_{\rm eq}=-0.004,+0.004$ the corresponding products are $-4.69990245\,10^{-8}$ and $+4.70914369\,10^{-8}$ on the same branch. The mean gap stays positive across the nine sampled offsets. C0 survives all of these matched-contrast events.
+
+```sh
+python scripts/falsify_k2_contrast_slice.py --stiff-lead
+python scripts/falsify_k2_contrast_slice.py --stiff-precision 55
+python scripts/falsify_k2_contrast_slice.py --stiff-equilibrium-mean --mean-epsilon .004
+python scripts/falsify_k2_contrast_slice.py --stiff-precision 55 --stiff-mean-offset=0
+```
