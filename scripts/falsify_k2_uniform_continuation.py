@@ -19,6 +19,7 @@ _C0 = float((_LOGITS[0]-_LOGITS[1])/2.)
 _LEVELS = (-1., 0., .3, 1., 2.)
 _ROOT_FLOOR = 2e-15
 _MEAN_FLOOR = 3e-14
+_SPEED_MARGIN = 1e-6
 
 
 def _start(c):
@@ -31,6 +32,12 @@ def _a_equilibrium(c):
 
 def _sign(value, floor):
     return 1 if value > floor else -1 if value < -floor else 0
+
+
+def _resolved_nonstationary(point, origin):
+    b_floor = 1e-6*max(1., abs(point["b"]), abs(point["stationary_b"]))
+    return (point["initial_speed"] > _SPEED_MARGIN and abs(point["b_offset"]) > b_floor
+            and point["b_offset"]*origin["b_offset"] > 0.)
 
 
 def _root_window(evaluate, c, center, radius, parameter, slope_sign, samples):
@@ -167,13 +174,19 @@ def _taylor_inverse(point, digits, *, joint=False):
         residual = measurements(*exact)
         if max(map(abs, residual if joint else residual[:3])) > goal:
             raise NumericalError("independent physical Taylor equations did not converge")
+        A, b = exact[:2]
+        p0, p1 = (value*(1-value) for value in x)
+        spread = x[0]-x[1]
+        stationary_mean = r*spread*(1/p0-1/p1)/2
+        speed = mp.hypot((A+b)*p0-r*spread, (A-b)*p1+r*spread)
         return {"digits": digits, "joint": joint, "A": mp.nstr(exact[0], digits), "b": mp.nstr(exact[1], digits),
                 "A2": mp.nstr(exact[2], digits), "b2": mp.nstr(exact[3], digits),
+                "initial_speed": mp.nstr(speed, digits), "A_offset": mp.nstr(A-stationary_mean, digits),
                 "scan2_residual": [mp.nstr(value, digits) for value in residual[:2]],
                 "contrast_gap": mp.nstr(residual[2], digits), "mean_gap": mp.nstr(residual[3], digits)}
 
 
-def _inverse_lead(left, right, safety, taylor_digits):
+def _inverse_lead(left, right, safety, taylor_digits, stationarity_only):
     replays = []
     for method in ("DOP853", "Radau"):
         try:
@@ -186,7 +199,12 @@ def _inverse_lead(left, right, safety, taylor_digits):
                 if b not in cache:
                     nearest = min(cache, key=lambda value: abs(value-b))
                     point = _inverse_at(b, cache[nearest], method=method, rtol=1e-13)
-                    if point is None or point["stationary"] or abs(point["A_offset"]) < safety:
+                    if point is None:
+                        raise NumericalError("lost the oriented A root while refining mean")
+                    valid = (_resolved_nonstationary(point, left) if stationarity_only else
+                             not point["stationary"] and abs(point["A_offset"]) >= safety
+                             and point["A_offset"]*left["A_offset"] > 0.)
+                    if not valid:
                         raise NumericalError("left the verified nonstationary A branch")
                     cache[b] = point
                 return cache[b]["scan3_mean_gap"]
@@ -196,15 +214,23 @@ def _inverse_lead(left, right, safety, taylor_digits):
             result = {"method": method, "ends": ends, "candidate": cache[zero],
                       "ordinary_unreset": _ordinary_replay(cache[zero], method)}
             if taylor_digits and method == "Radau":
-                result["physical_taylor_endpoints"] = [_taylor_inverse(end, taylor_digits) for end in ends]
-                result["physical_taylor_joint"] = _taylor_inverse(cache[zero], taylor_digits, joint=True)
+                try:
+                    result["physical_taylor_endpoints"] = [_taylor_inverse(end, taylor_digits) for end in ends]
+                    exact = _taylor_inverse(cache[zero], taylor_digits, joint=True)
+                    result["physical_taylor_joint"] = exact
+                    bound = sorted(end["b"] for end in ends)
+                    result["physical_taylor_joint_in_bracket"] = (
+                        bound[0] < float(exact["b"]) < bound[1] and float(exact["initial_speed"]) > 1e-8
+                    )
+                except (NumericalError, ValueError, ArithmeticError) as exc:
+                    result["physical_taylor_error"] = str(exc)
             replays.append(result)
         except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
             replays.append({"method": method, "error": str(exc)})
     return replays
 
 
-def follow_inverse(seed, target, emit, *, verify, safety, taylor_digits):
+def follow_inverse(seed, target, emit, *, verify, safety, taylor_digits, stationarity_only):
     point = seed
     origin_b = seed["b"]
     oriented = seed if seed["mean_sign"] else None
@@ -221,13 +247,15 @@ def follow_inverse(seed, target, emit, *, verify, safety, taylor_digits):
         center = point["A"] if secant is None else point["A"]+secant*(proposed-point["b"])
         radius = max(.08, min(.40, .12+2.*abs(center-point["A"])))
         trial = _inverse_at(proposed, point, guess=center, width=radius)
-        if (trial is None or trial["stationary"] or abs(trial["A_offset"]) < safety
-                or trial["A_offset"]*seed["A_offset"] <= 0.):
+        at_guard = (trial is not None and (not _resolved_nonstationary(trial, seed) if stationarity_only else
+                    abs(trial["A_offset"]) < safety or trial["A_offset"]*seed["A_offset"] <= 0.))
+        if trial is None or trial["stationary"] or at_guard:
             failed += 1
             if trial is None:
                 stop = "A_bracket_lost"
             else:
-                stop = "stationary" if trial["stationary"] else "A_minus_Aeq_guard"
+                stop = ("physical_speed_or_b_minus_beq_guard" if stationarity_only else
+                        "stationary" if trial["stationary"] else "A_minus_Aeq_guard")
             step /= 2.
             if step < nominal/512.:
                 break
@@ -237,8 +265,27 @@ def follow_inverse(seed, target, emit, *, verify, safety, taylor_digits):
             if oriented is not None and oriented["mean_sign"]*trial["mean_sign"] < 0:
                 sign_flips += 1
                 emit({"kind": "inverse_mean_sign_bracket", "ends": [oriented, trial],
-                      "independent_refinement": _inverse_lead(oriented, trial, safety, taylor_digits)})
+                      "independent_refinement": _inverse_lead(oriented, trial, safety, taylor_digits,
+                                                              stationarity_only)})
             oriented = trial
+        if stationarity_only and trial["A_offset"]*point["A_offset"] < 0.:
+            def offset(b):
+                anchor = point if abs(b-point["b"]) <= abs(b-trial["b"]) else trial
+                result = _inverse_at(b, anchor, width=.06)
+                if result is None or not _resolved_nonstationary(result, seed):
+                    raise NumericalError("lost nonstationary inverse root while isolating A=Aeq")
+                return result["A_offset"]
+
+            try:
+                cross = brentq(offset, *sorted([point["b"], trial["b"]]), xtol=1e-10)
+                root = _inverse_at(cross, point, width=.06)
+                if root is None:
+                    raise NumericalError("inverse root did not re-resolve at A=Aeq")
+                replays = [_inverse_replay(root, method) for method in ("DOP853", "Radau")]
+                emit({"kind": "inverse_equilibrium_mean_crossing", "root": root, "replays": replays})
+            except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                emit({"kind": "inverse_equilibrium_mean_crossing_unresolved", "error": str(exc),
+                      "ends": [point, trial]})
         secant = (trial["A"]-point["A"])/(trial["b"]-point["b"])
         emit({"kind": "inverse_point", "target": target, "A_secant_per_b": secant, **trial})
         point = trial
@@ -290,7 +337,8 @@ def _refine_lead(mapping, left, right):
     return controls
 
 
-def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size, safety, verify):
+def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size, safety, verify,
+           stationarity_only=False):
     parameter = start_parameter
     initial = {**seed, "parameter": parameter}
     point = initial
@@ -306,7 +354,7 @@ def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size,
         proposed = parameter+direction*min(step, abs(target-parameter))
         A, c = mapping(proposed)
         offset = A-_a_equilibrium(c)
-        if abs(offset) < safety or offset*initial["A_offset"] <= 0.:
+        if not stationarity_only and (abs(offset) < safety or offset*initial["A_offset"] <= 0.):
             stop = "A_minus_Aeq_guard"
             step /= 2.
             if step < advance_size/512.:
@@ -314,9 +362,10 @@ def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size,
             continue
         predicted = point["b"] if secant is None else point["b"]+secant*(proposed-parameter)
         trial = _nearby(A, c, point, predicted)
-        if trial is None or trial["stationary"]:
+        if trial is None or trial["stationary"] or (stationarity_only and not _resolved_nonstationary(trial, initial)):
             failures += 1
-            stop = "stationary" if trial is not None else "contrast_root_lost_or_fold"
+            stop = ("physical_speed_or_b_minus_beq_guard" if trial is not None and stationarity_only else
+                    "stationary" if trial is not None else "contrast_root_lost_or_fold")
             step /= 2.
             if step < advance_size/512.:
                 break
@@ -329,6 +378,23 @@ def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size,
                 emit({"kind": "mean_sign_bracket", "branch": label, "ends": [last_signed, trial],
                       "independent_refinement": _refine_lead(mapping, last_signed, trial)})
             last_signed = trial
+        if stationarity_only and trial["A_offset"]*point["A_offset"] < 0.:
+            def offset(knob):
+                a_value, c_value = mapping(knob)
+                return a_value-_a_equilibrium(c_value)
+
+            try:
+                crossing = brentq(offset, *sorted([parameter, proposed]), xtol=1e-12)
+                a_value, c_value = mapping(crossing)
+                event = _nearby(a_value, c_value, point, predicted)
+                if event is None or not _resolved_nonstationary(event, initial):
+                    raise NumericalError("contrast root did not re-resolve at A=Aeq")
+                replays = [_independent_refit(event, method) for method in ("DOP853", "Radau")]
+                emit({"kind": "equilibrium_mean_crossing", "branch": label, "parameter": crossing,
+                      "point": event, "replays": replays})
+            except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                emit({"kind": "equilibrium_mean_crossing_unresolved", "branch": label, "error": str(exc),
+                      "ends": [point, trial]})
         emit({"kind": "point", "branch": label, **trial})
         secant = (trial["b"]-point["b"])/(proposed-parameter)
         point, parameter = trial, proposed
@@ -354,11 +420,13 @@ def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("windows", "full", "inverse"), default="windows")
+    parser.add_argument("--mode", choices=("windows", "full", "inverse", "inward"), default="windows")
     parser.add_argument("--near-c", type=float, default=.002)
     parser.add_argument("--A-guard", type=float, default=.005)
     parser.add_argument("--verify", action="store_true", help="tight independent anchored and unreset branch endpoint replays")
     parser.add_argument("--b-target", type=float, action="append", help="inverse continuation target, repeatable")
+    parser.add_argument("--stationarity-only", action="store_true",
+                        help="allow A=Aeq crossings while the physical speed and b−beq stay resolved")
     parser.add_argument("--taylor", type=int, default=0, metavar="DIGITS",
                         help="physical-coordinate Taylor replays on inverse mean brackets or a fixed b window")
     parser.add_argument("--point", type=float, nargs=4, metavar=("A", "C", "B", "RADIUS"),
@@ -413,6 +481,12 @@ def main():
         raise NumericalError("unable to reproduce named contrast root")
     named = current = items[0]
     emit({"kind": "seed", "branch": "named", **named})
+    if args.mode == "inward":
+        final, status = follow("named-inward-A--1", named, math.log(abs(_C0)), math.log(args.near_c),
+                               lambda parameter: (-1., -math.exp(parameter)), emit, advance_size=.14,
+                               safety=args.A_guard, verify=args.verify, stationarity_only=args.stationarity_only)
+        emit({"kind": "summary", "mode": "inward", "status": status, "last": final})
+        return
     if args.mode == "inverse":
         inverse = inverse_roots(named["b"], named["A"], .06)
         if not inverse:
@@ -421,7 +495,7 @@ def main():
         emit({"kind": "seed", "branch": "inverse", **current})
         for target in args.b_target or (4.5, 5., 6., 8., 12., 20.):
             current, status = follow_inverse(current, target, emit, verify=args.verify, safety=args.A_guard,
-                                             taylor_digits=args.taylor)
+                                             taylor_digits=args.taylor, stationarity_only=args.stationarity_only)
             if status != "target":
                 break
         emit({"kind": "summary", "mode": "inverse", "last": current})
@@ -429,7 +503,8 @@ def main():
     named_anchors = [named]
     for A in _LEVELS[1:]:
         current, status = follow(f"named-A-{A:g}", current, current["A"], A, lambda parameter: (parameter, _C0),
-                                 emit, advance_size=.20, safety=args.A_guard, verify=args.verify)
+                                 emit, advance_size=.20, safety=args.A_guard, verify=args.verify,
+                                 stationarity_only=args.stationarity_only)
         if status != "target":
             break
         named_anchors.append(current)
@@ -454,7 +529,8 @@ def main():
         for point in named_anchors:
             A = point["A"]
             follow(f"named-inward-A-{A:g}", point, log_initial, log_small, lambda parameter: (A, -math.exp(parameter)),
-                   emit, advance_size=.22, safety=args.A_guard, verify=args.verify)
+                   emit, advance_size=.22, safety=args.A_guard, verify=args.verify,
+                   stationarity_only=args.stationarity_only)
         for point in uniform_anchors:
             A = point["A"]
             follow(f"uniform-outward-A-{A:g}", point, log_small, log_initial, lambda parameter: (A, -math.exp(parameter)),

@@ -450,13 +450,18 @@ def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=Fals
     if not resolved:
         return None
     event = min(resolved, key=lambda item: abs(item["tau"] - hint))
+    alternatives = [abs(item["tau"] - event["tau"]) for item in resolved if item is not event]
     return {**event, "case": case._asdict(), "alpha2": shot.alpha.tolist(), "initial_speed": speed,
-            "scan2_logit_mismatch": mismatch, "method": settings.method, "original": original}
+            "scan2_logit_mismatch": mismatch, "method": settings.method, "original": original,
+            "next_upward_spacing": min(alternatives, default=None)}
 
 
 def _slope_line(anchor, offset, horizon):
     """Retain the same locally resolved upward event along a parameter segment."""
-    initial = _anchored_upward(anchor, anchor.tau, horizon)
+    try:
+        initial = _anchored_upward(anchor, anchor.tau, horizon)
+    except NUMERICAL_FAILURES:
+        return []
     if initial is None:
         return []
     line = [{"fraction": 0., **initial}]
@@ -469,7 +474,13 @@ def _slope_line(anchor, offset, horizon):
             event = _anchored_upward(case, hint, horizon)
         except NUMERICAL_FAILURES:
             event = None
-        if event is None or abs(event["tau"] - hint) > max(.18, .18 * hint):
+        max_jump = max(.18, .18 * hint)
+        if event is not None:
+            spacing = [entry["next_upward_spacing"] for entry in (line[-1], event)
+                       if entry["next_upward_spacing"] is not None]
+            if spacing:
+                max_jump = min(max_jump, .45 * min(spacing))
+        if event is None or abs(event["tau"] - hint) > max_jump:
             step /= 2
             if step < .00625:
                 break
@@ -548,12 +559,16 @@ def _conditional_campaign(args, emit):
         emit({"stage": "conditional-summary", "objective": objective_name, "counts": dict(counts),
               "best_untraced": ranked[0][3] if ranked else None})
         finalists = list(sign_challenges.values())
-        finalists.extend(ranked[:max(1, args.replay)])
+        finalists.extend(ranked[:max(4, 4 * args.replay)])
         seen = set()
+        connected_count = 0
+        positive_keys = [(entry[1].name, tuple(entry[2])) for entry in sign_challenges.values()]
         for score, anchor, offset, event in finalists:
             key = anchor.name, tuple(offset)
             if key in seen:
                 continue
+            if connected_count >= max(1, args.replay) and key not in positive_keys:
+                break
             seen.add(key)
             line = _slope_line(anchor, offset, args.horizon)
             connected = bool(line and line[-1]["fraction"] == 1.
@@ -562,15 +577,23 @@ def _conditional_campaign(args, emit):
                       "offset": offset.tolist(), "score": score, "connected": connected,
                       "candidate": event, "line": line}
             if connected:
+                connected_count += 1
                 report["endpoint_replays"] = _replay(AttackCase(**event["case"]), line[-1])
                 reports = []
                 for field in ("J_u", "J_v"):
                     for left, right in zip(line, line[1:]):
                         if left[field] * right[field] < 0.:
+                            replays = _verify_slope_bracket(anchor, offset, args.horizon, left, right, field)
+                            verified = (all("error" not in replay for replay in replays) and
+                                        replays[0]["bracket_values"][0] * replays[1]["bracket_values"][0] > 0.)
                             reports.append({"field": field, "fraction_bracket": [left["fraction"], right["fraction"]],
-                                            "original_replays": _verify_slope_bracket(anchor, offset, args.horizon,
-                                                                                       left, right, field)})
+                                            "verified": verified, "original_replays": replays})
                 report["sign_brackets"] = reports
+                close = min(line, key=lambda row: min(abs(row["J_u"]), abs(row["J_v"])) /
+                            ((row["D_u_norm_sq"] + row["D_v_norm_sq"]) / 2))
+                endpoint_scale = (close["D_u_norm_sq"] + close["D_v_norm_sq"]) / 2
+                if min(abs(close["J_u"]), abs(close["J_v"])) <= 1e-8 * endpoint_scale and close["fraction"] != 1.:
+                    report["near_equality_replays"] = _replay(AttackCase(**close["case"]), close)
             emit(report)
 
 
