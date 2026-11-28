@@ -121,13 +121,21 @@ def score(case, finite=True):
         return float(np.dot(x, v) / max(norm(x)*norm(v), 1e-290))
 
     scale = max(speed, 1e-6)
-    scores = {"angle1": cosine(y, g), "I1": y @ g,
+    ib = p*(h-f_match)
+    chart_points = np.concatenate((match, u, other, u+du) if finite else (match, u))
+    scores = {"y0": y[0], "y1": y[1], "Y3_scaled": norm(y)/(scale*min(1.,case.tau)),
+              "ib0": ib[0], "ib1": ib[1], "min_wall": np.min(np.minimum(chart_points,1-chart_points)),
+              "match_rank": match[0]-match[1], "terminal_rank": u[0]-u[1],
+              "angle1": cosine(y, g), "I1": y @ g,
               "C3b": norm(p*(h-f_match)), "C3b_scaled": norm(p*(h-f_match))/scale}
     if finite:
         ga = da - d*diffusive_ratio(u+du)
         gb = da - d*gu
         jump = norm(p*(da-d*f_match))
-        scores.update(angle2a=cosine(du, ga), angle2b=cosine(du, gb),
+        jump_vector = p*(da-d*f_match)
+        scores.update(alpha20=b[0], alpha21=b[1], match_error=np.linalg.norm(miss, np.inf),
+                      du0=du[0], du1=du[1], ja0=jump_vector[0], ja1=jump_vector[1],
+                      angle2a=cosine(du, ga), angle2b=cosine(du, gb),
                       I2a=du @ ga, I2b=du @ gb, C3a=jump, C3a_scaled=jump/(d*scale),
                       R3=norm(du)/(scale*min(1., case.tau)*d))
     return ScoutResult(case, {key: float(v) for key, v in scores.items()})
@@ -160,7 +168,11 @@ def global_search(seed, generations=4, population=3, emit=None):
                 except (ScoutFailure, np.linalg.LinAlgError, OverflowError, FloatingPointError):
                     return 100.
                 counts["accepted"] += 1
-                for key, value in result.scores.items():
+                for key in ("angle1", "angle2a", "angle2b", "I1", "I2a", "I2b",
+                            "C3b", "C3a", "C3b_scaled", "C3a_scaled", "R3"):
+                    if key not in result.scores:
+                        continue
+                    value = result.scores[key]
                     if np.isfinite(value) and (key not in best or value < best[key][0]):
                         best[key] = (value, case)
                 value = result.scores[target]

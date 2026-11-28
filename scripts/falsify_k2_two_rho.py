@@ -2,6 +2,7 @@
 """Reproduce the Track B campaign (NumPy, SciPy, mpmath; Python 3.10+).
 
 search prints differential-evolution finalists; sweep reads them optionally.
+roots targets the two components of each proposed vector zero away from degeneracy.
 replay evaluates one case from scratch with finer path sampling and a new shot.
 Output is newline-delimited JSON; no file is created unless redirected.
 """
@@ -22,6 +23,7 @@ from falsify_k2_flow import (
     solve_flow, solve_pair_tail,
 )
 from falsify_k2_search import global_search
+from falsify_k2_root_hunt import root_hunt
 from falsify_k2_symmetric import representative_checks, representative_ode_checks
 
 
@@ -38,6 +40,10 @@ def emit(row):
 
 
 def extra_cases():
+    yield AttackCase("pairing", .24, .27, (-.15, -4.4), (.1, .25), 22.)
+    yield AttackCase("parallel-jump", .2, .5, (.75, -.28), (.7, .2), .7)
+    yield AttackCase("parallel-reflected", .2, .5, (-.75, .28), (.3, .8), .7)
+    yield AttackCase("forcing-contrast", 100., 100.1, (38., -44.), (.22, .65), .001)
     yield AttackCase("boundary-saturation", .1, .101, (49.95, 49.99), (.3, .4), 1000.)
     yield AttackCase("rho-million-ratio-interior-match", .001, 1000., (.002, -.002), (.501, .499), .15)
     yield AttackCase("near-exclusion-uniform", .31, .311, (.6, .6), (.5, .500000012), .001)
@@ -181,7 +187,31 @@ def evaluate(case, settings, *, thorough=False, paths=True):
         vp = match_velocity_patterns(sample)
         row["logit_velocity_jumps"] = [endpoint["delta"] for endpoint in vp["endpoints"]]
         row["logit_velocity_signs"] = vp["comparisons"][0]["sign_pattern"]
+        jumps = np.asarray(row["logit_velocity_jumps"])
+        row["observed_jump_projection"] = float((jumps[1]-jumps[0]) @ f_change)
     return row
+
+
+def forcing_horizon(case, settings):
+    """Give every tested forcing the entire [0,1001] window, including short-scan cases."""
+    z0 = logit(case.u0)
+    speed = math.hypot(*initial_velocity(case.rho1, case.alpha1, z0))
+    gap = abs(case.u0[0]-case.u0[1])+abs(case.alpha1[0]-case.alpha1[1])
+    if min(speed, gap) < 1e-8:
+        return {"case": case._asdict(), "excluded": True}
+    base = solve_flow(case.rho1, case.alpha1, z0, 1., settings, sensitivities=True, dense_output=True)
+    h = branch_derivative(base)
+    end = solve_flow(case.rho1, case.alpha1, base.z, 1000., settings, dense_output=True)
+    def query(t):
+        return {"forcing": h-(base.f_at(t) if t <= 1. else end.f_at(t-1.))}
+
+    times = np.geomspace(1e-7, 1000., 128)
+    grid = np.concatenate((times, 1+times, np.linspace(0,1,129)))
+    report = analyze_crossings(query, 1001., samples=80, extra_times=grid)
+    return {"case": case._replace(tau=1000.)._asdict(), "methods": [base.method, end.method],
+            "paths":compact_crossings(report, False),
+            "brackets": {f: [part["crossings"] for part in report["series"][f]["full"]]
+                         for f in ("forcing", "forcing_gap")}}
 
 
 def finalists(path):
@@ -208,7 +238,7 @@ def finalists(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("search", "sweep", "replay", "symmetric"))
+    parser.add_argument("mode", choices=("search", "roots", "sweep", "horizons", "replay", "symmetric"))
     parser.add_argument("--seed", type=int, default=20261128)
     parser.add_argument("--random-count", type=int, default=60)
     parser.add_argument("--generations", type=int, default=4)
@@ -223,6 +253,9 @@ def main():
     args = parser.parse_args()
     if args.mode == "search":
         global_search(args.seed, args.generations, args.population, emit)
+        return
+    if args.mode == "roots":
+        root_hunt(args.seed, emit=emit)
         return
     if args.mode == "symmetric":
         emit({"closed_form": representative_checks(), "scaled_ivp": representative_ode_checks()})
@@ -241,7 +274,10 @@ def main():
         cases = [case for case in cases if case.name in args.only]
     for case in cases:
         try:
-            row = evaluate(case, settings, thorough=args.mode == "replay", paths=not args.no_paths)
+            if args.mode == "horizons":
+                row = forcing_horizon(case, settings)
+            else:
+                row = evaluate(case, settings, thorough=args.mode == "replay", paths=not args.no_paths)
         except NumericalError as exc:
             row = {"case": case._asdict(), "error": str(exc)}
         emit(row)

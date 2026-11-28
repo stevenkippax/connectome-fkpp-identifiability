@@ -22,6 +22,7 @@ class SolverSettings:
     atol: float = 1e-14
     method: str = "auto"
     max_step: float = np.inf
+    max_rhs_evaluations: int = 100_000
 
 
 DEFAULT_SETTINGS = SolverSettings()
@@ -183,14 +184,29 @@ def _integrate(rhs, y0, duration, rho, alpha, settings, dense_output, jacobian=N
         raise ValueError("duration must be positive and finite")
     if rho < 0 or not np.isfinite(rho):
         raise ValueError("rho must be nonnegative and finite")
+    if settings.max_rhs_evaluations <= 0:
+        raise ValueError("max_rhs_evaluations must be positive")
     method = _method(settings, duration, rho, alpha)
-    attempts = ("DOP853", "Radau") if settings.method == "auto" and method == "DOP853" else (method,)
+    alternatives = {"DOP853": "Radau", "Radau": "DOP853"}
+    attempts = (method, alternatives[method]) if settings.method == "auto" else (method,)
     failures = []
     for method in attempts:
         options = {"jac": jacobian} if method == "Radau" and jacobian is not None else {}
+        evaluations = 0
+
+        def bounded_rhs(t, state):
+            nonlocal evaluations
+            if evaluations >= settings.max_rhs_evaluations:
+                raise NumericalError(
+                    f"{settings.max_rhs_evaluations:,} RHS evaluations exhausted "
+                    f"while evaluating elapsed time {t:.8g} of {duration:.8g}"
+                )
+            evaluations += 1
+            return rhs(t, state)
+
         try:
             result = solve_ivp(
-                rhs,
+                bounded_rhs,
                 (0.0, duration),
                 y0,
                 method=method,
@@ -200,11 +216,11 @@ def _integrate(rhs, y0, duration, rho, alpha, settings, dense_output, jacobian=N
                 max_step=settings.max_step,
                 **options,
             )
-        except (ArithmeticError, ValueError) as error:
+        except (ArithmeticError, NumericalError, ValueError) as error:
             failures.append(f"{method}: {error}")
             continue
         if result.success and np.all(np.isfinite(result.y[:, -1])):
-            return result.y[:, -1], result.sol, method, result.nfev
+            return result.y[:, -1], result.sol, method, evaluations
         failures.append(f"{method}: {result.message}")
     raise NumericalError("; ".join(failures))
 
@@ -249,22 +265,40 @@ def _flow(rho, alpha, z0, duration, settings, dense_output, columns, alpha_prime
     alpha = _vector(alpha, "alpha")
     x0 = _to_phase(_vector(z0, "z0"))
     alpha_phase = _to_phase(alpha)
-    initial = np.concatenate((x0, np.zeros(2 * columns)))
+    origin = np.zeros(2)
+    if alpha_prime is not None:
+        initial_f = _phase_terms(x0)[0]
+        initial_velocity = alpha - rho * initial_f
+        # In a near-rest tail a large diffusion quotient can inject enough
+        # subtraction noise to dominate the small constrained forcing.
+        if np.max(np.abs(initial_f)) >= 100 and np.max(np.abs(initial_velocity)) <= 1e-6 * np.max(np.abs(alpha)):
+            origin = x0.copy()
+            initial_forcing = _to_phase(alpha_prime - initial_f)
+            initial_velocity_phase = _to_phase(initial_velocity)
+    centered = bool(np.any(origin))
+    initial = np.concatenate((x0 - origin, np.zeros(2 * columns)))
     phase_alpha_jacobian = np.array([[1.0, 0.0], [-1.0, 1.0]])
 
     def rhs(_t, state):
-        f_value, df = _phase_terms(state[:2], jacobian=bool(columns))
-        phase_f = _to_phase(f_value)
-        velocity = alpha_phase - rho * phase_f
+        phase = state[:2] + origin if centered else state[:2]
+        f_value, df = _phase_terms(phase, jacobian=bool(columns))
+        if centered and max(abs(state[0]), abs(state[1])) <= 0.25:
+            # Both formulas describe the same ODE. Using the displacement
+            # formula near the anchor retains residuals far below |f(x0)|.
+            change = _to_phase(_f_change(origin, state[:2]))
+            velocity = initial_velocity_phase - rho * change
+            forcing = initial_forcing - change
+        else:
+            phase_f = _to_phase(f_value)
+            velocity = alpha_phase - rho * phase_f
+            forcing = -phase_f if alpha_prime is None else _to_phase(alpha_prime - f_value)
         if not columns:
             return velocity
         sensitivity = state[2:].reshape(2, columns)
         derivative = -rho * (df @ sensitivity)
+        derivative[:, 0] += forcing
         if alpha_prime is None:
-            derivative[:, 0] -= phase_f
             derivative[:, 1:] += phase_alpha_jacobian
-        else:
-            derivative[:, 0] += alpha_prime - phase_f
         return np.concatenate((velocity, derivative.ravel()))
 
     def jacobian(_t, state):
@@ -273,6 +307,16 @@ def _flow(rho, alpha, z0, duration, settings, dense_output, columns, alpha_prime
     state, dense, method, nfev = _integrate(
         rhs, initial, duration, rho, alpha, settings, dense_output, jacobian if not columns else None
     )
+    if centered:
+        state[:2] += origin
+        if dense is not None:
+            displacement_at = dense
+
+            def dense(t):
+                values = displacement_at(t)
+                values[:2] += origin.reshape((2,) + (1,) * (values.ndim - 1))
+                return values
+
     sensitivity = _decode_sensitivity(state, columns) if columns else None
     return FlowResult(_from_phase(state), sensitivity, _phase_terms(state[:2])[0], method, nfev, dense)
 
@@ -305,7 +349,7 @@ def branch_derivative(flow):
 
 def solve_constrained(rho, alpha, z_at_one, alpha_prime, duration, settings=DEFAULT_SETTINGS, *, dense_output=False):
     """Integrate a constrained logit sensitivity with w(1) = 0."""
-    alpha_prime = _to_phase(_vector(alpha_prime, "alpha_prime"))
+    alpha_prime = _vector(alpha_prime, "alpha_prime")
     return _flow(rho, alpha, z_at_one, duration, settings, dense_output, 1, alpha_prime)
 
 
