@@ -35,8 +35,8 @@
 \newcommand{\CV}{\operatorname{CV}}
 \newcommand{\lean}[1]{{\small\nolinkurl{#1}}}
 
-\title{\textbf{Discrete-Snapshot Structural and Practical Identifiability of Heterogeneous Connectome Fisher--KPP Models:}\\
-\large Exact Two-Scan Bounds, Finite-Interval Three-Scan Uniqueness, Cram\'er--Rao Noise Scaling, and an End-to-End Lean~4 Formalization}
+\title{\textbf{Discrete-Snapshot Structural and Practical Identifiability of Heterogeneous Connectome Fisher--KPP Models}\\
+\large Two-Scan Bounds, Logit-Jacobian Positivity, Arbitrary-$\rho$ Uncoupling Impossibility, and Tau-PET Study Design}
 
 \author{Steven Kippax\\
 \small \texttt{alzh.ai} Open Science Initiative\\
@@ -48,7 +48,7 @@
 \maketitle
 
 \begin{abstract}
-A central inverse problem in computational neurodegeneration is whether longitudinal tau-PET neuroimaging can separate axonal trans-synaptic prion-like spread ($\rho \ge 0$) from spatially heterogeneous cell-autonomous regional vulnerability ($\alpha \in \R^N$) in network Fisher--KPP models $\dot{u}_i = -\rho (Lu)_i + \alpha_i u_i(1 - u_i)$ on a weighted structural connectome graph $G = (V, E, W)$. While empirical Bayesian studies have shown that region-specific $\alpha_i$ are needed to fit human tau-PET progression and prior structural identifiability analyses address continuous-time trajectories, clinical cohorts typically acquire only $m = 2$ or $m = 3$ noisy discrete scans per individual over finite multi-year intervals. Here we analyze discrete-snapshot structural and practical identifiability across $m = 2$ and $m = 3$ scans, with every algebraic and analytical theorem machine-checked in Lean~4 + Mathlib across nine modules (\texttt{0 sorry}, standard axioms only). First, we prove an edgewise sum-of-squares factorization showing that the symmetrized logit-drift Jacobian $M(u) = P(u) J_f(u)$ is strictly positive-definite on $\R^V$ for every non-uniform interior state $u \in (0, 1)^V$. Second, we characterize the $m = 2$ case globally: any two interior snapshots are matched identically by an uncoupled ($\rho' = 0$) logistic trajectory when $\alpha \in \R^V$ is unrestricted; under $\alpha \ge 0$, uncoupled mimicry exists if and only if $u(t_1) \le u(t_2)$ componentwise, and any regional decrease certifies an explicit lower bound $\rho \ge \log(u_i(t_1)/u_i(t_2)) / (d_i (t_2 - t_1)) > 0$, which extends directly to worst-case bounded noise $\varepsilon$. Third, for $m = 3$ scans, taking the standard ODE variational sensitivity equation as hypothesis, we prove end-to-end that the rescaled $O(h)$ and $O(h^2)$ snapshot divided differences converge as $h \to 0$ to the exact sensitivity operators $\mathcal{T}_{\mathrm{known}}$ and $\mathcal{T}_{\mathrm{unk}}$: local known-time rank $N + 1$ holds if and only if $\dot{u}(t_1) \ne 0$ and not both $u(t_1)$ and $\alpha$ are spatially uniform, whereas unknown scan-interval ratio $\tau$ drops rank precisely when $\dot{u}(t_1)$ is an eigenvector of $M(u(t_1))$. Fourth, moving beyond $\Delta t \to 0$, we establish finite-interval ($\Delta t > 0$) $m = 3$ uniqueness on arbitrary connected graphs in an explicit small-$\rho$ regime $0 \le \rho_1, \rho_2 < \rho_*$, together with five arbitrary-$\rho$ global theorems: exact cubic gradient-flow dissipation and global no-return; an exact algebraic monotonicity identity $\sum_i (u_i - v_i)(u_i(1-v_i)+v_i(1-u_i))(f_i(u)-f_i(v)) = (u-v)^\top(M(u)+M(v))(u-v) > 0$ implying global injectivity of $f$ and uniqueness of non-uniform interior equilibria on every connected graph; global strict decay of the logit-velocity $\ell_\infty$ norm $\|\dot{z}(t)\|_\infty$; global monotone comparison and unconditional fixed-$\rho$ $m = 2$ uniqueness on $K_2$; and arbitrary-$\rho$ $m = 3$ uncoupling impossibility under one-sided first-interval extremal velocity on arbitrary connected graphs, as well as for uniform $\alpha$ or snapshot-checkable scan-2-to-scan-3 rank reversals on $K_2$. Fifth, we derive closed-form algebraic Schur-complement bounds for the short-interval $m = 3$ Cram\'er--Rao lower bound under additive Gaussian PET noise showing an $O(\sigma / (\Delta t^2 \|M(u_0)\dot{u}_0\|_2))$ variance penalty, prove that equal inter-scan midpoint placement ($s^* = 1/2$) uniquely maximizes short-horizon Fisher information for fixed trial duration $T$, and evaluate the resulting U-shaped practical identifiability window on the 68-region Human Connectome Project Desikan--Killiany structural connectome with simulated tau trajectories at published ADNI and BioFINDER-2 scales: at typical 1.5-year scan spacing, single-subject $\hat{\rho}$ has a coefficient of variation near $344\%$, and doubling the spacing cuts the pooled cohort needed for $20\%$ precision about sevenfold.
+A central inverse problem in computational neurodegeneration is whether longitudinal tau-PET imaging can separate axonal trans-synaptic spread ($\rho \ge 0$) from spatially heterogeneous cell-autonomous regional vulnerability ($\alpha \in \R^N$) in network Fisher--KPP models $\dot{u}_i = -\rho (Lu)_i + \alpha_i u_i(1 - u_i)$ on a weighted structural connectome $G = (V, E, W)$. While empirical modeling shows that region-specific $\alpha_i$ are needed to fit human tau progression and prior structural analyses treat continuous-time trajectories, clinical cohorts typically acquire only $m = 2$ or $m = 3$ noisy scans per subject over multi-year intervals. Here we analyze discrete-snapshot structural and practical identifiability across $m = 2$ and $m = 3$ scans, with every algebraic and analytical theorem machine-checked in Lean~4 + Mathlib (10 modules, 50 CI axiom-checked constants, \texttt{0 sorry}, standard axioms only). First, we characterize the $m = 2$ case globally: any two interior snapshots are matched identically by an uncoupled ($\rho' = 0$) logistic model when $\alpha \in \R^V$ is unrestricted, whereas under $\alpha \ge 0$ uncoupled mimicry exists if and only if $u(t_1) \le u(t_2)$ componentwise, and any regional decrease certifies an explicit lower bound $\rho \ge \log(u_i(t_1)/u_i(t_2))/(d_i(t_2 - t_1)) > 0$ that extends directly to worst-case bounded noise $\varepsilon$. Second, we prove an edgewise sum-of-squares factorization showing that the symmetrized logit-drift Jacobian $M(u) = P(u) J_f(u)$ is strictly positive-definite on $\R^V$ at every non-uniform state $u \in (0, 1)^V$; bridged to the ODE variational sensitivity equation, this yields sharp local ($\Delta t \to 0$) known-time and unknown-interval $m = 3$ rank conditions on every connected graph. Beyond $\Delta t \to 0$, we prove a universal snapshot-velocity monotonicity law at arbitrary $\rho > 0$ forcing any uncoupled $m = 3$ mimic on a connected graph to induce three alternating level crossings of $\dot{z}_{i_0}$, which via an exact quadratic level-curve factorization unconditionally rules out $\rho > 0$ vs.\ $\rho' = 0$ mimicry on $K_2$ and on all 2-block equitable graph reductions without any small-$\rho$ or sign restriction. Third, we derive closed-form algebraic Schur-complement bounds for the short-interval $m = 3$ Cram\'er--Rao lower bound under Gaussian PET noise showing an $O(\sigma / (\Delta t^2 \|M(u_0)\dot{u}_0\|_2))$ scaling and unique small-horizon midpoint optimality ($s^* = 1/2$). Evaluated on the 68-region Human Connectome Project Desikan--Killiany structural connectome with simulated tau trajectories at published ADNI/BioFINDER-2 scales, single-subject $\hat{\rho}$ has $\CV \approx 344\%$ at typical $1.5$-year scan spacing ($K \approx 297$ pooled subjects for $20\%$ precision), while doubling the scan gap to $3.0$ years reduces the required cohort roughly sevenfold ($K \approx 40$).
 \end{abstract}
 
 \noindent\textbf{Code \& Lean~4 Formalization:} \url{https://github.com/stevenkippax/connectome-fkpp-identifiability}
@@ -63,87 +63,48 @@ Pathological tau aggregates in Alzheimer's disease accumulate across the human b
 \end{equation}
 where $L = D - W$ is the symmetric combinatorial graph Laplacian of $G$, $\rho \ge 0$ is the global axonal transport diffusivity, and $\alpha = (\alpha_i)_{i \in V} \in \R^V$ encodes regional net replication minus clearance.
 
-Recent large-cohort longitudinal tau-PET modeling on ADNI and BioFINDER-2 has demonstrated that spatially homogeneous growth ($\alpha_i \equiv \alpha$) is insufficient to explain patient-level tau progression, motivating personalized regional parameters $\alpha_i$ alongside connectome transport $\rho$~\cite{chaggar2025personalised}. Introducing $N$ regional rates $\alpha_i$ alongside $\rho$ immediately raises both a \emph{structural} and a \emph{practical} inverse-problem question: \emph{from how many discrete longitudinal tau-PET snapshots $u(t_1), \dots, u(t_m)$ can $(\rho, \alpha)$ be separated in principle (both locally and at finite scan intervals $\Delta t > 0$), and how accurately can $\rho$ be estimated under realistic PET measurement noise when $\alpha$ is unconstrained?}
+Recent large-cohort longitudinal tau-PET modeling on ADNI and BioFINDER-2 has shown that spatially homogeneous growth ($\alpha_i \equiv \alpha$) is insufficient to explain patient-level tau progression, motivating personalized regional parameters $\alpha_i$ alongside connectome transport $\rho$~\cite{chaggar2025personalised}. Introducing $N$ regional rates $\alpha_i$ alongside $\rho$ immediately raises both a \emph{structural} and a \emph{practical} inverse-problem question: \emph{from how many discrete longitudinal tau-PET snapshots $u(t_1), \dots, u(t_m)$ can $(\rho, \alpha)$ be separated in principle (locally and at finite multi-year intervals $\Delta t > 0$), and how accurately can $\rho$ be estimated under realistic PET measurement noise when $\alpha$ is unconstrained?}
 
-Prior structural identifiability work on generalized fractional-polynomial Fisher--KPP tauopathy networks~\cite{rahimabadi2024parameter} analyzes \emph{continuous-time} observability via one-parameter Lie groups and power-series expansions of full trajectories $t \mapsto u(t)$. Continuous-time identifiability assumes noiseless access to arbitrarily high time derivatives at a point, whereas clinical neuroimaging studies typically record only $m = 2$ or $m = 3$ noisy scans per subject separated by $1$--$2$ years.
+Prior structural identifiability analysis of generalized fractional-polynomial Fisher--KPP tauopathy networks~\cite{rahimabadi2024parameter} addresses \emph{continuous-time} observability via one-parameter Lie groups and power-series expansions of full trajectories $t \mapsto u(t)$. Continuous-time identifiability assumes noiseless access to arbitrarily high time derivatives at a point, whereas clinical cohorts typically acquire only $m = 2$ or $m = 3$ noisy scans per individual separated by $1$--$2$ years.
 
-In this work we develop a self-contained mathematical characterization of both discrete-snapshot structural identifiability and noise-limited practical identifiability for~\eqref{eq:fkpp}, with the algebraic and analytical theorems formalized and machine-checked in Lean~4 + Mathlib (\texttt{ConnectomeFKPP}, 9 modules, \texttt{0 sorry}, standard axioms only):
+This paper develops a self-contained mathematical analysis of discrete-snapshot structural and practical identifiability for~\eqref{eq:fkpp}, with every algebraic and analytical theorem formalized and machine-checked in Lean~4 + Mathlib (\texttt{ConnectomeFKPP}, 10 modules, \texttt{0 sorry}, standard axioms only):
 \begin{enumerate}[leftmargin=1.5em]
-  \item \textbf{Symmetrized Logit-Jacobian Positivity (Theorem~\ref{thm:M_pos}):} In logit coordinates $z_i = \logit(u_i)$, the symmetrized Jacobian $M(u) = P(u) J_f(u)$ admits an exact edgewise sum-of-squares decomposition and is strictly positive-definite on $\R^V$ at every non-uniform state $u \in (0, 1)^V$.
-  \item \textbf{Global $m = 2$ Characterization (Theorem~\ref{thm:m2}):} For unrestricted $\alpha \in \R^V$, any two interior snapshots are matched identically by an uncoupled ($\rho' = 0$) trajectory. Under non-negative net replication $\alpha \ge 0$, uncoupled mimicry exists if and only if $u(t_1) \le u(t_2)$ componentwise; any regional decrease certifies $\rho \ge \log(u_i(t_1)/u_i(t_2))/(d_i(t_2 - t_1)) > 0$.
-  \item \textbf{ODE Variational Bridge and Local $m = 3$ Sensitivity Rank (Theorems~\ref{thm:var_bridge}--\ref{thm:m3_unknown}):} Given the standard ODE variational sensitivity equation (\lean{IsLogitSensitivity}), we prove that the rescaled $O(h)$ and $O(h^2)$ snapshot divided differences converge as $h \to 0$ to the algebraic operators $\mathcal{T}_{\mathrm{known}}$ and $\mathcal{T}_{\mathrm{unk}}$, and characterize their exact kernels. In particular, local known-time rank $N + 1$ holds iff $\dot{u}(t_1) \ne 0$ and not both $u(t_1)$ and $\alpha$ are spatially uniform, while unknown interval ratio $\tau$ drops rank iff $\dot{u}(t_1)$ is an eigenvector of $M(u(t_1))$.
-  \item \textbf{Finite-Interval ($\Delta t > 0$) $m = 3$ Uniqueness, Arbitrary-$\rho$ Global Dynamics, and Equitable Duals (Theorems~\ref{thm:dominant_node}--\ref{thm:all_m_dual}):} Beyond $\Delta t \to 0$, we prove finite-interval $m = 3$ uniqueness on \emph{arbitrary connected weighted graphs} for $0 \le \rho_1, \rho_2 < \rho_*$ (with an explicit computable threshold $\rho_* > 0$). For \emph{arbitrary} $\rho > 0$ (no small-$\rho$ restriction), we establish exact cubic gradient-flow dissipation and no-return, an exact global monotonicity identity for $f$ yielding global uniqueness of non-uniform interior equilibria on every connected graph, global strict decay of $\|\dot{z}(t)\|_\infty$, unconditional fixed-$\rho$ $m = 2$ uniqueness on $K_2$, and arbitrary-$\rho$ $m = 3$ uncoupling impossibility under one-sided first-interval extremal velocity on all connected graphs as well as under uniform $\alpha$ or snapshot-checkable scan-2-to-scan-3 rank reversals on $K_2$. We contrast these positive known-time results with exact all-$m$ unknown-interval dual trajectories on balanced 2-block equitable partitions.
-  \item \textbf{Noise Bounds, Algebraic Schur-Complement Cram\'er--Rao Lower Bounds, and HCP Connectome Evaluation (Theorems~\ref{thm:noisy_m2}--\ref{thm:opt_midpoint}):} We prove a deterministic $\varepsilon$-noise extension of the $m = 2$ seed-efflux bound, machine-check the exact algebraic Schur-complement quadratic minimizations governing the short-interval $m = 3$ Cram\'er--Rao lower bound and midpoint optimality ($s^* = 1/2$), and evaluate the exact finite-$\Delta t$ Fisher Information Matrix on the real 68-region HCP Desikan--Killiany group connectome (alongside a synthetic 10-region Braak network) with simulated trajectories at published ADNI and BioFINDER-2 scales.
+  \item \textbf{Global $m = 2$ non-identifiability dichotomy and seed-efflux bounds (Section~\ref{sec:m2}):} Unrestricted $\alpha \in \R^V$ always permits exact uncoupled ($\rho' = 0$) mimicry of any two interior snapshots. Under $\alpha \ge 0$, uncoupled mimicry holds if and only if $u(t_1) \le u(t_2)$ componentwise, and any regional decrease certifies an explicit lower bound on $\rho$ that extends deterministically to worst-case bounded observation noise $\varepsilon$.
+  \item \textbf{Positivity of $M(u)$ and sharp local $m = 3$ rank (Section~\ref{sec:m3}):} In logit coordinates, the symmetrized drift Jacobian $M(u) = P(u) J_f(u)$ admits an edgewise sum-of-squares factorization and is strictly positive-definite on every non-uniform interior state $u \in (0, 1)^V$. Taking the textbook ODE variational sensitivity equation~\cite{coddington1955theory} as hypothesis, we prove end-to-end that finite-$h$ divided differences converge as $h \to 0$ to the exact algebraic operators characterizing known-time ($N + 1$) and unknown-interval ($N + 2$) local rank.
+  \item \textbf{Finite-interval ($\Delta t > 0$) and arbitrary-$\rho$ $m = 3$ uncoupling impossibility (Section~\ref{sec:finite_m3}):} Beyond $\Delta t \to 0$, we establish a universal snapshot-velocity monotonicity law holding on every connected graph at arbitrary $\rho > 0$, forcing any uncoupled $m = 3$ mimic to induce three alternating level crossings of $\dot{z}_{i_0}$. On $K_2$ and every 2-block equitable graph reduction (including all star graphs $S_k$ and complete bipartite graphs $K_{p,q}$), an exact quadratic level-curve factorization unconditionally rules out $\rho > 0$ vs.\ $\rho' = 0$ mimicry at arbitrary $\rho > 0$ and unrestricted $\alpha$. Supporting finite-interval small-$\rho$ uniqueness, equitable unknown-interval duals, and arbitrary-$\rho$ dynamical invariants are collected in Appendices~\ref{app:small_rho}--\ref{app:large_rho}.
+  \item \textbf{Practical identifiability under PET noise on the HCP connectome (Section~\ref{sec:noise}):} Exact algebraic Schur-complement minimizations show that short-interval $m = 3$ Cram\'er--Rao standard deviations scale as $O(\sigma / (\Delta t^2 \|M(u_0)\dot{u}_0\|_2))$ with unique small-horizon midpoint optimality ($s^* = 1/2$). Evaluating the exact finite-$\Delta t$ Fisher Information Matrix on the 68-region Human Connectome Project (HCP) Desikan--Killiany structural connectome with simulated trajectories at ADNI/BioFINDER-2 scales yields concrete sample-size and scan-spacing guidelines for longitudinal tau-PET study design.
 \end{enumerate}
 
-\section{Connectome Fisher--KPP Dynamics and Positivity of $M(u)$}
-\label{sec:M_matrix}
+\section{Model Setup and Global Characterization for $m = 2$ Snapshots}
+\label{sec:m2}
 
 Let $V$ be a finite nonempty vertex set ($|V| = N$) and let $G = (V, W)$ be a finite connected undirected weighted graph with symmetric weights $W_{ij} = W_{ji} \ge 0$, zero self-loops $W_{ii} = 0$, nodal degrees $d_i = \sum_{j \in V} W_{ij}$, and combinatorial graph Laplacian
 \[
   (L u)_i = \sum_{j \in V} W_{ij} (u_i - u_j).
 \]
-Connectivity of $G$ implies $\kerop(L) = \R \mathbf{1}$ (\texttt{laplacian\_ker\_iff\_const}).
+Connectivity of $G$ implies $\kerop(L) = \R \mathbf{1}$ (\lean{lap_eq_zero_iff_uniform}).
 
 For $u \in (0, 1)^V$, define the logistic variance weight $p_i(u) = u_i (1 - u_i) > 0$, diagonal matrix $P(u) = \diag(p_i(u))$, logit state $z_i = \logit(u_i) = \log\bigl(u_i/(1 - u_i)\bigr)$ with inverse sigmoid $\sigma(z) = (1 + e^{-z})^{-1}$, and normalized diffusive drift
 \begin{equation}
   \label{eq:f_def}
   f_i(u) = \frac{(L u)_i}{u_i (1 - u_i)}.
 \end{equation}
-Along any interior solution $u(t) \in (0, 1)^V$ of~\eqref{eq:fkpp} on an interval $I \subseteq \R$, the chain rule yields the exact logit velocity equation (\texttt{hasDerivAt\_logit\_fkpp}):
+Along any interior solution $u(t) \in (0, 1)^V$ of~\eqref{eq:fkpp} on an interval $I \subseteq \R$, the chain rule yields the exact logit velocity equation (\lean{hasDerivAt_logit_fkpp}):
 \begin{equation}
   \label{eq:logit_ode}
   \dot{z}_i(t) = \alpha_i - \rho f_i\bigl(u(t)\bigr), \qquad i \in V.
 \end{equation}
-An uncoupled ($\rho' = 0$) trajectory has \emph{constant} logit velocity $\dot{z}'_i(t) \equiv \alpha'_i$. Separating $\rho > 0$ from $\rho' = 0$ therefore reduces to detecting curvature or drift variation in $z(t)$, which is governed locally by the Jacobian $J_f(u) = \partial f / \partial u$.
+An uncoupled ($\rho' = 0$) trajectory has \emph{constant} logit velocity $\dot{z}'_i(t) \equiv \alpha'_i$. Separating trans-synaptic transport $\rho > 0$ from purely regional growth $\rho' = 0$ therefore reduces to detecting non-constancy of $t \mapsto \dot{z}(t)$.
 
-\begin{definition}[Symmetrized Logit-Drift Jacobian]
-For $u \in (0, 1)^V$, define the symmetric matrix $M(u) = P(u) J_f(u) \in \R^{V \times V}$ with entries
-\begin{equation}
-  \label{eq:M_def}
-  M(u)_{ij} = L_{ij} - \delta_{ij} \frac{1 - 2 u_i}{p_i(u)} (L u)_i.
-\end{equation}
-\end{definition}
+With only two scans $(u(t_1), u(t_2))$ at $t_1 < t_2$, a constant logit velocity can always interpolate the two endpoints. Imposing biologically non-negative net replication ($\alpha \ge 0$, no regional clearance) sharpens this into an exact global dichotomy and a computable lower bound on $\rho$.
 
-Although $L$ is only positive semi-definite (with $\mathbf{1} \in \kerop(L)$) and the diagonal shift in~\eqref{eq:M_def} can be negative wherever $(1 - 2u_i)(Lu)_i > 0$, $M(u)$ is strictly positive-definite at every non-uniform state.
-
-\begin{theorem}[Edgewise Sum-of-Squares Positivity of $M(u)$]
-\label{thm:M_pos}
-Let $G = (V, W)$ be connected and $u \in (0, 1)^V$. For every $x \in \R^V$, setting $y_i = x_i / p_i(u)$,
-\begin{equation}
-  \label{eq:sos}
-  x^\top M(u) x = \frac{1}{2} \sum_{i, j \in V} W_{ij} \Bigl[ p_i(u) y_i^2 (u_i - u_j)^2 + p_j(u) y_j^2 (u_j - u_i)^2 + p_i(u) p_j(u) (y_i - y_j)^2 \Bigr].
-\end{equation}
-Consequently, $M(u) \succeq 0$ for all $u \in (0, 1)^V$. Moreover, if $u$ is non-uniform ($\neg\exists c,\, \forall i,\, u_i = c$), then $M(u) \succ 0$ strictly positive-definite on $\R^V$, and in particular $\kerop(M(u)) = \{0\}$.
-\end{theorem}
-
-\begin{proof}[Proof sketch (Lean~4: \lean{quadM_eq_sos}, \lean{quadM_pos_of_nonuniform})]
-Expanding
-\[
-  x^\top M(u) x = \sum_{i,j \in V} W_{ij} p_i y_i (p_i y_i - p_j y_j) - \sum_{i,j \in V} W_{ij} (1 - 2u_i) p_i y_i^2 (u_i - u_j)
-\]
-and symmetrizing over $(i, j)$ pairs reduces each edge contribution to the polynomial identity
-\[
-  p_i y_i (p_i y_i - p_j y_j) + p_j y_j (p_j y_j - p_i y_i) - (1 - 2u_i) p_i y_i^2 (u_i - u_j) - (1 - 2u_j) p_j y_j^2 (u_j - u_i)
-\]
-\[
-  = p_i y_i^2 (u_i - u_j)^2 + p_j y_j^2 (u_j - u_i)^2 + p_i p_j (y_i - y_j)^2.
-\]
-If $x^\top M(u) x = 0$, every nonnegative edge summand vanishes. By connectivity of $G$, $p_i p_j (y_i - y_j)^2 = 0$ on positive-weight edges forces $y_i \equiv c$ constant across $V$. Because $u$ is non-uniform and $G$ is connected, there exists an edge $(i, j)$ with $W_{ij} > 0$ and $u_i \ne u_j$; vanishing of $p_i c^2 (u_i - u_j)^2$ forces $c = 0$, hence $x = 0$.
-\end{proof}
-
-\section{Global Characterization for $m = 2$ Snapshots}
-\label{sec:m2}
-
-When only baseline and follow-up scans $(u(t_1), u(t_2))$ at $t_1 < t_2$ are observed, transport $\rho > 0$ cannot be separated from unrestricted cell-autonomous vulnerability $\alpha \in \R^V$. Imposing non-negative net replication $\alpha \ge 0$ yields an exact global dichotomy and a computable diffusivity bound.
-
-\begin{theorem}[Global $m = 2$ Identifiability and Seed-Efflux Bound]
+\begin{theorem}[Global $m = 2$ Identifiability Dichotomy and Seed-Efflux Bound]
 \label{thm:m2}
 Let $t_1 < t_2$ and $u_1, u_2 \in (0, 1)^V$ be any two interior snapshots.
 \begin{enumerate}[label=(\alph*), leftmargin=1.8em]
-  \item \textbf{Universal unrestricted mimicry (\texttt{m2\_uncoupled\_mimic}):} Setting $\alpha'_i = (\logit(u_{2,i}) - \logit(u_{1,i})) / (t_2 - t_1)$ and $v_i(t) = \sigma\bigl(\logit(u_{1,i}) + \alpha'_i (t - t_1)\bigr)$ yields an exact global uncoupled ($\rho' = 0$) solution of~\eqref{eq:fkpp} on $\R$ satisfying $v(t_1) = u_1$ and $v(t_2) = u_2$.
-  \item \textbf{Non-negative $\alpha \ge 0$ dichotomy (\texttt{m2\_nonneg\_mimic\_iff}):} There exists an uncoupled solution with $\rho' = 0$ and $\alpha'_i \ge 0$ for all $i \in V$ matching $(u_1, u_2)$ if and only if $u_{1,i} \le u_{2,i}$ for every $i \in V$.
-  \item \textbf{Seed-efflux lower bound (\texttt{m2\_nonneg\_rho\_degree\_lower\_bound}):} Let $u$ solve~\eqref{eq:fkpp} on $[t_1, t_2]$ with $\rho \ge 0$ and $\alpha_i \ge 0$ for all $i$. Whenever any region decreases ($u_i(t_2) < u_i(t_1)$), nodal degree $d_i > 0$ and
+  \item \textbf{Universal unrestricted mimicry (\lean{m2_uncoupled_mimic}):} Setting $\alpha'_i = (\logit(u_{2,i}) - \logit(u_{1,i})) / (t_2 - t_1)$ and $v_i(t) = \sigma\bigl(\logit(u_{1,i}) + \alpha'_i (t - t_1)\bigr)$ yields an exact global uncoupled ($\rho' = 0$) solution of~\eqref{eq:fkpp} on $\R$ satisfying $v(t_1) = u_1$ and $v(t_2) = u_2$.
+  \item \textbf{Non-negative $\alpha \ge 0$ dichotomy (\lean{m2_nonneg_mimic_iff}):} There exists an uncoupled solution with $\rho' = 0$ and $\alpha'_i \ge 0$ for all $i \in V$ matching $(u_1, u_2)$ if and only if $u_{1,i} \le u_{2,i}$ for every $i \in V$.
+  \item \textbf{Seed-efflux lower bound (\lean{m2_nonneg_rho_degree_lower_bound}):} Let $u$ solve~\eqref{eq:fkpp} on $[t_1, t_2]$ with $\rho \ge 0$ and $\alpha_i \ge 0$ for all $i$. Whenever any region decreases ($u_i(t_2) < u_i(t_1)$), nodal degree $d_i > 0$ and
   \begin{equation}
     \label{eq:rho_lb}
     \rho \;\ge\; \frac{\log\bigl(u_i(t_1) / u_i(t_2)\bigr)}{d_i (t_2 - t_1)} \;>\; 0.
@@ -155,17 +116,57 @@ Let $t_1 < t_2$ and $u_1, u_2 \in (0, 1)^V$ be any two interior snapshots.
 Part~(a) follows from $\frac{d}{dt}\sigma(a + bt) = b\,\sigma(a+bt)(1-\sigma(a+bt))$ and $\sigma(\logit(u)) = u$. Part~(b) follows from strict monotonicity of $\logit$ on $(0, 1)$. For~(c), $\alpha_i u_i(1-u_i) \ge 0$ and $W_{ij} u_j \ge 0$ imply $\dot{u}_i \ge -\rho d_i u_i$, so $\frac{d}{dt}\bigl(e^{\rho d_i t} u_i(t)\bigr) \ge 0$ on $[t_1, t_2]$; integrating yields $u_i(t_2) \ge e^{-\rho d_i (t_2 - t_1)} u_i(t_1)$, which rearranges to~\eqref{eq:rho_lb}.
 \end{proof}
 
-\section{Continuous-Time, End-to-End Variational Bridge, and Local $m = 3$ Rank}
-\label{sec:m3}
+Because~\eqref{eq:rho_lb} depends monotonically on the ratio $u_i(t_1)/u_i(t_2)$, it extends directly to worst-case bounded PET observation error:
 
-In continuous time, differentiating~\eqref{eq:logit_ode} yields $\ddot{z}(t) = -\rho J_f(u(t)) \dot{u}(t) = -\rho P(u(t))^{-1} M(u(t)) \dot{u}(t)$, yielding an immediate uniqueness criterion:
-
-\begin{theorem}[Continuous-Time Identifiability (\texttt{continuous\_time\_identifiability})]
-\label{thm:cont}
-Suppose $(\rho_1, \alpha_1)$ and $(\rho_2, \alpha_2)$ generate the same trajectory $u(t) \in (0, 1)^V$ on a neighborhood of $t_0$. Then $(\rho_1, \alpha_1) = (\rho_2, \alpha_2)$ whenever $M(u(t_0)) \dot{u}(t_0) \ne 0$. If $M(u(t_0)) \dot{u}(t_0) = 0$ at a non-uniform state $u(t_0)$, Theorem~\ref{thm:M_pos} forces $\dot{u}(t_0) = 0$ (stationary equilibrium).
+\begin{theorem}[Deterministic Noise-Robust $m = 2$ Diffusivity Bound]
+\label{thm:noisy_m2}
+Let $u$ solve~\eqref{eq:fkpp} on $[t_1, t_2]$ ($t_1 < t_2$) with $\rho \ge 0$ and $\alpha_i \ge 0$ for all $i \in V$. Suppose noisy observations $\hat{u}_1, \hat{u}_2$ satisfy $|\hat{u}_{k,i} - u_i(t_k)| \le \varepsilon$ ($k = 1, 2$). Whenever any region exhibits an observed drop exceeding $2\varepsilon$, i.e., $\hat{u}_{1,i} - \varepsilon > \hat{u}_{2,i} + \varepsilon > 0$, nodal degree $d_i > 0$ and
+\begin{equation}
+  \label{eq:noisy_m2}
+  \rho \;\ge\; \frac{\log\bigl((\hat{u}_{1,i} - \varepsilon) / (\hat{u}_{2,i} + \varepsilon)\bigr)}{d_i (t_2 - t_1)} \;>\; 0
+\end{equation}
+(\lean{m2_noisy_rho_lower_bound}).
 \end{theorem}
 
-Now consider three discrete clinical scans at $t_0$, $t_0 + h$, and $t_0 + \tau h$ with $h \ne 0$ and interval ratio $\tau \notin \{0, 1\}$. Along any actual solution $u(t)$ of~\eqref{eq:fkpp} on an interval $I$ with $t_0 \in \operatorname{int}(I)$, differentiating~\eqref{eq:logit_ode} with respect to a directional parameter perturbation $(\rho + \varepsilon\,d\rho, \alpha + \varepsilon\,d\alpha)$ (\texttt{hasDerivAt\_param\_logit\_rhs}) yields the exact logit variational ODE (\texttt{IsLogitSensitivity}):
+Clinically, Theorems~\ref{thm:m2}--\ref{thm:noisy_m2} deliver a sharp message: two-scan longitudinal tau-PET cohorts can never refute purely local growth ($\rho = 0$) if regional clearance ($\alpha_i < 0$) is allowed, and even under $\alpha \ge 0$ they certify $\rho > 0$ only when a high-burden seed region measurably declines by more than twice the noise floor.
+
+\section{Positivity of $M(u)$, ODE Variational Bridge, and Local $m = 3$ Rank}
+\label{sec:m3}
+
+At $m = 3$ scans, curvature of $z(t)$ enters the data through the Jacobian $J_f(u) = \partial f / \partial u$.
+
+\begin{definition}[Symmetrized Logit-Drift Jacobian]
+For $u \in (0, 1)^V$, define the symmetric matrix $M(u) = P(u) J_f(u) \in \R^{V \times V}$ with entries
+\begin{equation}
+  \label{eq:M_def}
+  M(u)_{ij} = L_{ij} - \delta_{ij} \frac{1 - 2 u_i}{p_i(u)} (L u)_i.
+\end{equation}
+\end{definition}
+
+Although $L$ is only positive semi-definite (with $\mathbf{1} \in \kerop(L)$) and the diagonal shift in~\eqref{eq:M_def} is negative wherever $(1 - 2u_i)(Lu)_i > 0$, $M(u)$ is strictly positive-definite on all of $\R^V$ at every non-uniform state.
+
+\begin{theorem}[Edgewise Sum-of-Squares Positivity of $M(u)$]
+\label{thm:M_pos}
+Let $G = (V, W)$ be connected and $u \in (0, 1)^V$. For every $x \in \R^V$, setting $y_i = x_i / p_i(u)$,
+\begin{equation}
+  \label{eq:sos}
+  x^\top M(u) x = \frac{1}{2} \sum_{i, j \in V} W_{ij} \Bigl[ p_i(u) y_i^2 (u_i - u_j)^2 + p_j(u) y_j^2 (u_j - u_i)^2 + p_i(u) p_j(u) (y_i - y_j)^2 \Bigr].
+\end{equation}
+Consequently, $M(u) \succeq 0$ for all $u \in (0, 1)^V$. Moreover, if $u$ is non-uniform ($\neg\exists c,\, \forall i,\, u_i = c$), then $M(u) \succ 0$ strictly positive-definite on $\R^V$, and in particular $\kerop(M(u)) = \{0\}$ (\lean{quadM_eq_sos}, \lean{quadM_pos_of_nonuniform}).
+\end{theorem}
+
+\begin{proof}[Proof sketch]
+Expanding $x^\top M(u) x = \sum_{i,j} W_{ij} p_i y_i (p_i y_i - p_j y_j) - \sum_{i,j} W_{ij} (1 - 2u_i) p_i y_i^2 (u_i - u_j)$ and symmetrizing over $(i, j)$ pairs reduces each edge contribution to the exact polynomial identity
+\[
+  p_i y_i (p_i y_i - p_j y_j) + p_j y_j (p_j y_j - p_i y_i) - (1 - 2u_i) p_i y_i^2 (u_i - u_j) - (1 - 2u_j) p_j y_j^2 (u_j - u_i)
+\]
+\[
+  = p_i y_i^2 (u_i - u_j)^2 + p_j y_j^2 (u_j - u_i)^2 + p_i p_j (y_i - y_j)^2.
+\]
+If $x^\top M(u) x = 0$, every nonnegative edge summand vanishes. Connectivity of $G$ and $p_i p_j (y_i - y_j)^2 = 0$ on positive-weight edges force $y_i \equiv c$ constant across $V$. Because $u$ is non-uniform and $G$ is connected, some edge $(i, j)$ has $W_{ij} > 0$ and $u_i \ne u_j$; vanishing of $p_i c^2 (u_i - u_j)^2$ forces $c = 0$, hence $x = 0$.
+\end{proof}
+
+Now consider three clinical scans at $t_0$, $t_0 + h$, and $t_0 + \tau h$ with $h \ne 0$ and interval ratio $\tau \notin \{0, 1\}$. Along any solution $u(t)$ of~\eqref{eq:fkpp} on an interval $I$ with $t_0 \in \operatorname{int}(I)$, differentiating~\eqref{eq:logit_ode} with respect to a directional parameter perturbation $(\rho + \varepsilon\,d\rho, \alpha + \varepsilon\,d\alpha)$ (\lean{hasDerivAt_param_logit_rhs}) yields the exact logit variational ODE (\lean{IsLogitSensitivity}):
 \begin{equation}
   \label{eq:logit_var_ode}
   \dot{w}_i(t) = d\alpha_i - d\rho\, f_i(u(t)) - \rho \Bigl(J_f(u(t))\bigl(P(u(t)) w(t)\bigr)\Bigr)_i, \qquad w(t_0) = 0.
@@ -175,19 +176,19 @@ Define the algebraic sensitivity operators $\mathcal{T}_{\mathrm{known}}(\rho, u
   \mathcal{T}_{\mathrm{known}}(d\rho, d\alpha) &= \Bigl(d\alpha - d\rho\, f(u_0),\; -d\rho\, J_f(u_0)\dot{u}_0 - \rho\, J_f(u_0)\bigl(P(u_0)(d\alpha - d\rho\, f(u_0))\bigr)\Bigr), \label{eq:tmap_known} \\
   \mathcal{T}_{\mathrm{unk}}(d\rho, d\alpha, d\tau) &= \mathcal{T}_{\mathrm{known}}(d\rho, d\alpha) + \Bigl(0,\; d\tau\, P(u_0)^{-1}\dot{u}_0\Bigr). \label{eq:tmap_unk}
 \end{align}
-Rather than postulating~\eqref{eq:tmap_known}--\eqref{eq:tmap_unk} heuristically, our Lean~4 module \texttt{VariationalBridge.lean} takes the variational sensitivity equation~\eqref{eq:logit_var_ode} (\lean{IsLogitSensitivity}, justified by standard smooth dependence of smooth ODE flows on parameters~\cite{coddington1955theory}) as its hypothesis, and proves end-to-end that the actual finite-$h$ divided differences of $w$ converge to $\mathcal{T}_{\mathrm{known}}$ and $\mathcal{T}_{\mathrm{unk}}$ while deriving the exact $u$-space Schur-shifted curvature needed for the Cram\'er--Rao analysis in Section~\ref{sec:noise}.
+Taking the variational sensitivity equation~\eqref{eq:logit_var_ode} as hypothesis---justified by standard smooth dependence of ODE flows on parameters~\cite{coddington1955theory}---we bridge the actual finite-$h$ snapshot divided differences directly to~\eqref{eq:tmap_known}--\eqref{eq:tmap_unk} and derive the exact $u$-space Schur-shifted curvature governing the noise bounds in Section~\ref{sec:noise}.
 
 \begin{theorem}[End-to-End ODE Variational Bridge]
 \label{thm:var_bridge}
-Let $u$ solve~\eqref{eq:fkpp} on $I$ with $t_0 \in \operatorname{int}(I)$, $u_0 = u(t_0)$, $\dot{u}_0 = -\rho L u_0 + \alpha \odot p(u_0)$, and let $w$ solve the exact logit variational ODE~\eqref{eq:logit_var_ode} on $I$ for $(d\rho, d\alpha)$. Then for every $\tau \notin \{0, 1\}$ and every $i \in V$:
+Let $u$ solve~\eqref{eq:fkpp} on $I$ with $t_0 \in \operatorname{int}(I)$, $u_0 = u(t_0)$, $\dot{u}_0 = -\rho L u_0 + \alpha \odot p(u_0)$, and let $w$ solve~\eqref{eq:logit_var_ode} on $I$ for $(d\rho, d\alpha)$. Then for every $\tau \notin \{0, 1\}$ and every $i \in V$:
 \begin{enumerate}[label=(\alph*), leftmargin=1.8em]
   \item \textbf{Known-time divided differences} (\lean{true_snapshot_divided_diff_tendsto_taylorMapKnown}):
   \begin{align*}
     \lim_{h \to 0} \frac{w_i(t_0 + h)}{h} &= \bigl(\mathcal{T}_{\mathrm{known}}(d\rho, d\alpha)\bigr)_{1,i}, \\
     \lim_{h \to 0} \frac{2}{\tau(\tau - 1) h^2}\bigl(w_i(t_0 + \tau h) - \tau w_i(t_0 + h)\bigr) &= \bigl(\mathcal{T}_{\mathrm{known}}(d\rho, d\alpha)\bigr)_{2,i}.
   \end{align*}
-  \item \textbf{Unknown-$\tau$ divided difference} (\lean{true_snapshot_divided_diff_tendsto_taylorMapUnknown}): Adding $d\tau\, \dot{z}_i(t_0 + \tau h) = d\tau\,(\alpha_i - \rho f_i(u(t_0 + \tau h)))$ to the second divided difference converges as $h \to 0$ to $\bigl(\mathcal{T}_{\mathrm{unk}}(d\rho, d\alpha, d\tau)\bigr)_{2,i}$.
-  \item \textbf{$u$-space Schur-shifted curvature} (\lean{u_space_schur_shift_second_deriv}): Let $y_\rho(t)$ and $y_f(t) = Y_\alpha(t) f(u_0)$ solve the $u$-space variational ODEs $\dot{y}_\rho = A(u) y_\rho - L u$ and $\dot{y}_f = A(u) y_f + P(u) f(u_0)$ with $y_\rho(t_0) = y_f(t_0) = 0$, where $(A(u)y)_i = -\rho (L y)_i + \alpha_i(1 - 2u_i) y_i$. Then the Schur-shifted column $c(t) = y_\rho(t) + y_f(t)$ satisfies
+  \item \textbf{Unknown-$\tau$ divided difference} (\lean{true_snapshot_divided_diff_tendsto_taylorMapUnknown}): Adding $d\tau\,\dot{z}_i(t_0 + \tau h)$ to the second divided difference converges as $h \to 0$ to $\bigl(\mathcal{T}_{\mathrm{unk}}(d\rho, d\alpha, d\tau)\bigr)_{2,i}$.
+  \item \textbf{$u$-space Schur-shifted curvature} (\lean{u_space_schur_shift_second_deriv}): Let $y_\rho(t)$ and $y_f(t) = Y_\alpha(t) f(u_0)$ solve the $u$-space variational ODEs $\dot{y}_\rho = A(u) y_\rho - L u$ and $\dot{y}_f = A(u) y_f + P(u) f(u_0)$ with $y_\rho(t_0) = y_f(t_0) = 0$, where $(A(u)y)_i = -\rho (L y)_i + \alpha_i(1 - 2u_i) y_i$. Then $c(t) = y_\rho(t) + y_f(t)$ satisfies
   \begin{equation}
     \label{eq:u_schur_c}
     c(t_0) = 0, \qquad \dot{c}(t_0) = 0, \qquad \ddot{c}(t_0) = -M(u_0)\dot{u}_0.
@@ -196,206 +197,111 @@ Let $u$ solve~\eqref{eq:fkpp} on $I$ with $t_0 \in \operatorname{int}(I)$, $u_0 
 \end{theorem}
 
 \begin{proof}[Proof sketch]
-At $t_0$, $w(t_0) = 0$ eliminates the $\rho$-coupling term in $\dot{w}(t_0)$ and eliminates all derivatives of $M(u(t))$ and $P(u(t))$ when differentiating $\dot{w}(t)$ at $t_0$ (\lean{hasDerivAt_mulJf_logVar_at_zero}). A general second-order Taylor-remainder lemma (\lean{second_divided_diff_tendsto}) then yields~(a)--(b). For~(c), $\dot{c}(t) = A(u(t)) c(t) - L u(t) + P(u(t)) f(u_0)$ vanishes at $t_0$ since $L u_0 = P(u_0) f(u_0)$; differentiating at $t_0$ yields $\ddot{c}_i(t_0) = -(L \dot{u}_0)_i + (1 - 2u_{0,i})\dot{u}_{0,i} f_i(u_0) = -(M(u_0)\dot{u}_0)_i$.
+Because $w(t_0) = 0$, the $\rho$-coupling term vanishes in $\dot{w}(t_0)$ and all derivatives of $M(u(t))$ and $P(u(t))$ drop out when differentiating $\dot{w}(t)$ at $t_0$ (\lean{hasDerivAt_mulJf_logVar_at_zero}); a second-order Taylor-remainder lemma (\lean{second_divided_diff_tendsto}) yields~(a)--(b). For~(c), $\dot{c}(t) = A(u(t)) c(t) - L u(t) + P(u(t)) f(u_0)$ vanishes at $t_0$ because $L u_0 = P(u_0) f(u_0)$; differentiating at $t_0$ gives $\ddot{c}_i(t_0) = -(L \dot{u}_0)_i + (1 - 2u_{0,i})\dot{u}_{0,i} f_i(u_0) = -(M(u_0)\dot{u}_0)_i$.
 \end{proof}
 
-Combining Theorem~\ref{thm:var_bridge} with the positivity of $M(u_0)$ in Theorem~\ref{thm:M_pos} gives the exact local ($\Delta t \to 0$) sensitivity rank criteria:
+Combining Theorems~\ref{thm:M_pos} and~\ref{thm:var_bridge} yields the exact local ($\Delta t \to 0$) $m = 3$ sensitivity rank characterization (together with immediate continuous-time identifiability whenever $M(u(t_0))\dot{u}(t_0) \ne 0$, \lean{continuous_time_identifiability}):
 
-\begin{theorem}[Local $m = 3$ Known-Time Sensitivity Rank]
-\label{thm:m3_known}
-Let $G$ be connected, $\rho \in \R$, and $u_0 \in (0, 1)^V$ with $\dot{u}_0 = -\rho L u_0 + \alpha \odot p(u_0)$. Then the $2N \times (N + 1)$ operator $\mathcal{T}_{\mathrm{known}}(\rho, u_0, \dot{u}_0)$ is injective (full rank $N + 1$) if and only if
-\begin{equation}
-  \label{eq:m3_cond}
-  \dot{u}_0 \ne 0 \qquad \text{and} \qquad \neg\Bigl(u_0 \in \R\mathbf{1} \;\wedge\; \alpha \in \R\mathbf{1}\Bigr).
-\end{equation}
-In particular, \textbf{no local Laplacian-eigenvector seed degeneracy occurs}: for any non-constant eigenvector $v_k$ of $L$ ($L v_k = \lambda_k v_k$, $\lambda_k > 0$), any $u_0 = c\mathbf{1} + \varepsilon v_k \in (0, 1)^V$ ($\varepsilon \ne 0$) and any $\alpha$ with $\dot{u}_0 \ne 0$ yield full rank $N + 1$ (\lean{m3_known_time_full_rank_iff}, \lean{m3_laplacian_eigenvector_no_degeneracy}).
+\begin{theorem}[Sharp Local $m = 3$ Sensitivity Rank Criteria]
+\label{thm:m3_local}
+Let $G$ be connected, $\rho \in \R$, and $u_0 \in (0, 1)^V$ with $\dot{u}_0 = -\rho L u_0 + \alpha \odot p(u_0)$.
+\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
+  \item \textbf{Known scan times (\lean{m3_known_time_full_rank_iff}):} The $2N \times (N + 1)$ operator $\mathcal{T}_{\mathrm{known}}(\rho, u_0, \dot{u}_0)$ is injective (full rank $N + 1$) if and only if
+  \begin{equation}
+    \label{eq:m3_cond}
+    \dot{u}_0 \ne 0 \qquad \text{and} \qquad \neg\Bigl(u_0 \in \R\mathbf{1} \;\wedge\; \alpha \in \R\mathbf{1}\Bigr).
+  \end{equation}
+  In particular, \emph{no local Laplacian-eigenvector seed degeneracy occurs}: any $u_0 = c\mathbf{1} + \varepsilon v_k \in (0, 1)^V$ ($\varepsilon \ne 0$, $L v_k = \lambda_k v_k$, $\lambda_k > 0$) with $\dot{u}_0 \ne 0$ yields full rank $N + 1$ (\lean{m3_laplacian_eigenvector_no_degeneracy}).
+  \item \textbf{Unknown scan-interval ratio $\tau$ (\lean{m3_unknown_tau_full_rank_iff}):} The $2N \times (N + 2)$ operator $\mathcal{T}_{\mathrm{unk}}(\rho, u_0, \dot{u}_0)$ has full rank $N + 2$ if and only if $M(u_0)\dot{u}_0$ and $\dot{u}_0$ are linearly independent---equivalently, $\dot{u}_0$ is not an eigenvector of $M(u_0)$.
+\end{enumerate}
 \end{theorem}
 
-\begin{theorem}[Local $m = 3$ Unknown-Interval Rank]
-\label{thm:m3_unknown}
-Under the hypotheses of Theorem~\ref{thm:m3_known}, the $2N \times (N + 2)$ unknown-interval sensitivity operator $\mathcal{T}_{\mathrm{unk}}(\rho, u_0, \dot{u}_0)$ has full rank $N + 2$ if and only if $M(u_0)\dot{u}_0$ and $\dot{u}_0$ are linearly independent---equivalently, $\dot{u}_0$ is not an eigenvector of $M(u_0)$ (\lean{m3_unknown_tau_full_rank_iff}).
-\end{theorem}
-
-\section{Finite-Interval ($\Delta t > 0$) $m = 3$ Uniqueness and Equitable Duals}
+\section{Finite-Interval ($\Delta t > 0$) and Arbitrary-$\rho$ $m = 3$ Uncoupling Impossibility}
 \label{sec:finite_m3}
 
-Theorems~\ref{thm:var_bridge}--\ref{thm:m3_unknown} describe the infinitesimal limit $h = \Delta t \to 0$. We now turn to genuine \emph{finite} scan intervals $t_1 < t_2 < t_3$, where nonlinear curvature over multi-year gaps must be controlled explicitly.
-
-Applying the Fundamental Theorem of Calculus to~\eqref{eq:logit_ode} yields the exact finite-interval integral criterion for uncoupled mimicry (\texttt{m3\_known\_uncoupling\_integral\_iff}): an uncoupled ($\rho' = 0$) trajectory matches a $\rho \ne 0$ trajectory $u$ at known timestamps $t_1 < t_2 < t_3$ if and only if
+Theorem~\ref{thm:m3_local} governs the infinitesimal limit $\Delta t \to 0$. At finite multi-year scan intervals $t_1 < t_2 < t_3$, integrating~\eqref{eq:logit_ode} via the Fundamental Theorem of Calculus shows that an uncoupled ($\rho' = 0$) trajectory matches a $\rho \ne 0$ solution $u$ at $(t_1, t_2, t_3)$ if and only if the inter-scan drift averages coincide (\lean{m3_known_uncoupling_integral_iff}):
 \begin{equation}
   \label{eq:ftc}
   \frac{1}{t_2 - t_1}\int_{t_1}^{t_2} f_i(u(s))\,ds = \frac{1}{t_3 - t_2}\int_{t_2}^{t_3} f_i(u(s))\,ds \qquad (\forall i \in V).
 \end{equation}
+The basic differential tool controlling $f_i(u(t))$ at arbitrary finite $\Delta t > 0$ is an exact edgewise identity in terms of logit velocities $\dot{z}_j = \dot{u}_j / p_j(u)$:
 
-\subsection{Exact Logit-Velocity Drift Derivative and Global Small-$\rho$ Finite-Interval Uniqueness}
-
-Our main finite-interval tool is an exact differential identity for $f_i(u(t))$ in terms of the regional logit velocities $\dot{z}_j(t) = \dot{u}_j(t) / p_j(u(t))$:
-
-\begin{lemma}[Exact Logit-Velocity Drift Derivative and Global Lipschitz Bound]
+\begin{lemma}[Exact Logit-Velocity Drift Derivative]
 \label{lem:logit_vel}
-Let $G = (V, W)$ be a weighted graph.
-\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
-  \item Along any differentiable curve $u(t) \in (0, 1)^V$ with logit velocity $\dot{z}_j = \dot{u}_j / p_j(u)$ (\lean{hasDerivAt_diffRatio_logit_vel}):
-  \begin{equation}
-    \label{eq:df_logit_vel}
-    \frac{d}{dt} f_i\bigl(u(t)\bigr) = \frac{1}{p_i(u)} \sum_{j \in V} W_{ij} \Bigl[\dot{z}_i (u_i - u_j)^2 + (\dot{z}_i - \dot{z}_j)\, p_j(u)\Bigr].
-  \end{equation}
-  \item On any compact interior box $[\delta, 1 - \delta]^V$ ($0 < \delta \le 1/2$), if $\|\logit(u) - \logit(v)\|_\infty \le B$ (\lean{diffRatio_sub_abs_le_of_box}):
-  \begin{equation}
-    \label{eq:f_lip}
-    \bigl|f_i(u) - f_i(v)\bigr| \;\le\; \frac{3 d_i}{2 \delta (1 - \delta)} \, B.
-  \end{equation}
-\end{enumerate}
+Along any differentiable curve $u(t) \in (0, 1)^V$ with logit velocity $\dot{z}_j = \dot{u}_j / p_j(u)$ on a weighted graph $G = (V, W)$ (\lean{hasDerivAt_diffRatio_logit_vel}),
+\begin{equation}
+  \label{eq:df_logit_vel}
+  \frac{d}{dt} f_i\bigl(u(t)\bigr) = \frac{1}{p_i(u)} \sum_{j \in V} W_{ij} \Bigl[\dot{z}_i (u_i - u_j)^2 + (\dot{z}_i - \dot{z}_j)\, p_j(u)\Bigr].
+\end{equation}
 \end{lemma}
 
-\begin{proof}[Proof sketch]
-Substituting $\dot{u}_j = p_j \dot{z}_j$ into $(M(u)\dot{u})_i$ and applying the elementary identity $p_i(u_i - u_j) \cdot (-(1-2u_i)) + p_i^2 - p_i p_j = p_i(u_i - u_j)^2$ collapses each edge term cleanly to~\eqref{eq:df_logit_vel}. Integrating~\eqref{eq:df_logit_vel} along the logit-space line segment $\gamma(\theta) = \sigma(\logit(v) + \theta(\logit(u) - \logit(v)))$ ($\theta \in [0, 1]$), which stays inside $[\delta, 1-\delta]^V$ by monotonicity of $\sigma$, and using $(u_i - u_j)^2 \le 1$ and $p_j \le 1/4$ gives the factor $1 + 2(1/4) = 3/2$ in~\eqref{eq:f_lip}.
-\end{proof}
+Evaluating~\eqref{eq:df_logit_vel} along a hypothetical matching \emph{uncoupled} curve $v(t) = \sigma(z(t_1) + \alpha'(t - t_1))$---whose logit velocity $\dot{z}_v \equiv \alpha'$ is constant in time---yields a universal structural constraint on \emph{every} connected graph at \emph{arbitrary} $\rho > 0$.
 
-Equation~\eqref{eq:df_logit_vel} has two striking global consequences at \emph{arbitrary finite} $t_1 < t_2 < t_3$ on \emph{every connected graph $G$}. First, whenever any region dominates its neighbors' logit velocity across $[t_1, t_3]$, the sum in~\eqref{eq:df_logit_vel} has a definite sign, ruling out uncoupled mimicry at \emph{arbitrary} $\rho \ne 0$:
-
-\begin{theorem}[Arbitrary-$\rho$ Finite-Interval Uncoupling Impossibility Under a Dominant Node]
-\label{thm:dominant_node}
-Let $G$ be connected, $t_1 < t_2 < t_3$, $\rho \ne 0$, and let $u$ solve~\eqref{eq:fkpp} on $[t_1, t_3]$ with logit velocity $\dot{z}_j(t) = \alpha_j - \rho f_j(u(t))$. Suppose there exists a vertex $i_0 \in V$ such that for all $t \in [t_1, t_3]$, either:
-\begin{enumerate}[label=(\roman*), leftmargin=1.8em]
-  \item $\dot{z}_{i_0}(t) \ge 0$, $\dot{z}_{i_0}(t) \ge \dot{z}_j(t)$ for every neighbor $j$ of $i_0$ ($W_{i_0 j} > 0$), and at each $t$ some neighbor satisfies either $\dot{z}_{i_0}(t) > \dot{z}_j(t)$ or ($\dot{z}_{i_0}(t) > 0$ and $u_{i_0}(t) \ne u_j(t)$); or
-  \item the reversed inequalities hold ($\dot{z}_{i_0}(t) \le 0$ and $\dot{z}_{i_0}(t) \le \dot{z}_j(t)$ with at least one strict).
+\begin{theorem}[Universal Snapshot-Velocity Monotonicity and Forced Triple Crossing]
+\label{thm:triple_crossing}
+Let $G = (V, W)$ be any connected weighted graph, let $\rho > 0$ be arbitrary, $\alpha \in \R^V$, $t_1 < t_2 < t_3$, and let $u$ solve~\eqref{eq:fkpp} on $[t_1, t_3]$ such that $(u(t_1), \alpha)$ is not spatially uniform-homogeneous.
+\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
+  \item \textbf{No two uniform snapshots (\lean{no_two_uniform_snapshots}):} $u(t_1)$ and $u(t_2)$ cannot both be spatially uniform.
+  \item \textbf{Universal snapshot-velocity drop (\lean{snapshot_logitVel_strictAnti_of_uncoupling}):} Suppose an uncoupled ($\rho' = 0$) trajectory with constant logit velocity $\alpha' \in \R^V$ matches $u$ at $(t_1, t_2, t_3)$, with $\max_k \alpha'_k > 0$ (which holds without loss of generality for any non-stationary trajectory via particle--hole symmetry $u \mapsto 1 - u$). Then there exists an extremal-average vertex $i_0 \in \arg\max_k \alpha'_k$ ($\alpha'_{i_0} > 0$) such that
+  \begin{equation}
+    \label{eq:snap_drop}
+    \dot{z}_{i_0}(t_1) \;>\; \dot{z}_{i_0}(t_2) \;>\; \dot{z}_{i_0}(t_3).
+  \end{equation}
+  \item \textbf{Forced triple level-crossing (\lean{m3_uncoupling_forces_triple_crossing}):} At the same vertex $i_0$, there exist three strictly ordered interior times $t_1 < p_1 < p_2 < p_3 < t_3$ at which
+  \begin{equation}
+    \label{eq:triple_cross}
+    \dot{z}_{i_0}(p_k) = \alpha'_{i_0} \;>\; 0 \quad (k = 1, 2, 3),
+    \qquad
+    \ddot{z}_{i_0}(p_1) \le 0, \quad \ddot{z}_{i_0}(p_2) \ge 0, \quad \ddot{z}_{i_0}(p_3) \le 0.
+  \end{equation}
 \end{enumerate}
-Then $t \mapsto f_{i_0}(u(t))$ is strictly monotone on $[t_1, t_3]$, violating~\eqref{eq:ftc}; hence \textbf{no} uncoupled ($\rho' = 0$) solution can match $u$ at $(t_1, t_2, t_3)$ (\lean{finite_interval_m3_uncoupling_impossible_of_dominant_node}).
 \end{theorem}
 
-Second, evaluating~\eqref{eq:df_logit_vel} along the \emph{uncoupled reference trajectory} $u^{(0)}(t) = \sigma(\logit(u_1) + \bar{\alpha}(t - t_1))$ determined solely by the first two scans $(u_1, u_2)$ (where $\bar{\alpha}_k = (\logit(u_{2,k}) - \logit(u_{1,k})) / (t_2 - t_1)$ is constant in time) immediately guarantees an extremal vertex $i_0 \in V$ where the uncoupled drift jump
+\begin{proof}[Proof sketch]
+For~(a), if both $u(t_1)$ and $u(t_2)$ were uniform then $f(u(t_1)) = f(u(t_2)) = 0$, giving $\dot{z}(t_1) = \alpha = \dot{z}(t_2)$ with $\|\alpha\|_\infty > 0$, contradicting the global strict decay of $\|\dot{z}(t)\|_\infty$ (Theorem~\ref{thm:linf_decay} in Appendix~\ref{app:large_rho}). For~(b), let $v(t) = \sigma(z(t_1) + \alpha'(t - t_1))$, which agrees with $u$ at $t_1, t_2, t_3$. If $\alpha'$ is non-constant, connectivity of $G$ gives a global maximizer $i_0$ of $\alpha'$ adjacent to a neighbor $j_0$ with $\alpha'_{j_0} < \alpha'_{i_0}$; if $\alpha'$ is constant, part~(a) ensures $u(t_1)$ is non-uniform, giving an edge $(i_0, j_0)$ with $u_{i_0}(t_1) \ne u_{j_0}(t_1)$ and hence $v_{i_0}(t) \ne v_{j_0}(t)$ for all $t$. In both cases~\eqref{eq:df_logit_vel} gives $\frac{d}{dt} f_{i_0}(v(t)) > 0$ strictly everywhere on $[t_1, t_3]$, so $f_{i_0}(u(t_1)) < f_{i_0}(u(t_2)) < f_{i_0}(u(t_3))$, and $\rho > 0$ yields~\eqref{eq:snap_drop}. For~(c), the residual $w(t) = z_{i_0}(t) - z_{i_0}(t_1) - \alpha'_{i_0}(t - t_1)$ vanishes at $t_1 < t_2 < t_3$ with $\dot{w}(t_1) > \dot{w}(t_2) > \dot{w}(t_3)$; applying the first- and second-derivative tests to interior extrema of $w$ across the sign cases of $\dot{w}(t_2)$ (\lean{triple_level_crossing_of_zeros_and_strictAnti_deriv}) produces $t_1 < p_1 < p_2 < p_3 < t_3$ obeying~\eqref{eq:triple_cross}.
+\end{proof}
+
+Theorem~\ref{thm:triple_crossing}(c) immediately rules out uncoupled $m = 3$ mimicry on \emph{any} connected graph whenever $\dot{z}_{i_0}(t)$ is monotone or unimodal on $[t_1, t_3]$. On two-node connectomes $K_2$---and more generally on \emph{every} 2-block equitable reduction $V = A \sqcup B$ with arbitrary positive cross-degrees $d_{AB} = \sum_{j \in B} W_{ij} > 0$ ($i \in A$) and $d_{BA} = \sum_{j \in A} W_{ij} > 0$ ($i \in B$), including all star graphs $S_k$, complete bipartite graphs $K_{p,q}$, and 2-community stochastic block models---the triple crossing~\eqref{eq:triple_cross} is algebraically impossible for \emph{all} $\rho > 0$ and \emph{all} $\alpha$:
+
+\begin{theorem}[Unconditional Arbitrary-$\rho$ $m = 3$ Uncoupling Impossibility on $K_2$ and All 2-Block Equitable Partitions]
+\label{thm:k2_unconditional}
+Let $G = (V, W)$ be a connected weighted graph admitting a 2-block equitable partition $V = A \sqcup B$ ($A, B \ne \emptyset$) with arbitrary positive inter-block degrees $d_{AB}, d_{BA} > 0$. Let $\rho > 0$ be \textbf{arbitrary}, let $\alpha_A, \alpha_B \in \R$ be \textbf{unrestricted}, let $t_1 < t_2 < t_3$ be \textbf{arbitrary finite known timestamps}, and let $u(t)$ be a block-constant solution of~\eqref{eq:fkpp} on $[t_1, t_3]$ ($u_i = x_0$ on $A$, $u_i = x_1$ on $B$, $\alpha_i = \alpha_A$ on $A$, $\alpha_i = \alpha_B$ on $B$) that is non-stationary ($\dot{u}(t_1) \ne 0$) and not uniform-homogeneous ($\neg(x_0(t_1) = x_1(t_1) \wedge \alpha_A = \alpha_B)$). Then \textbf{no} uncoupled ($\rho' = 0$, arbitrary $\alpha' \in \R^V$) trajectory can match $u$ at $(t_1, t_2, t_3)$ (\lean{finite_interval_m3_uncoupling_impossible_two_block_equitable}).
+
+In particular, on the connected two-node connectome $K_2$ ($V = \{0, 1\}$, $W_{01} > 0$), \textbf{no} non-stationary, non-uniform-homogeneous coupled ($\rho > 0$) trajectory can ever be matched at three finite known timestamps by any uncoupled ($\rho' = 0$) model (\lean{finite_interval_m3_uncoupling_impossible_K2}).
+\end{theorem}
+
+\begin{proof}
+Suppose an uncoupled trajectory with constant logit velocity $\alpha'$ matches $u$ at $t_1 < t_2 < t_3$. Because $u(t_1)$ and $u(t_2)$ are block-constant, $\alpha'$ is block-constant with values $(a_A, a_B)$. If $a_A = a_B = 0$, then $u(t_1) = u(t_2)$, contradicting non-stationarity by energy dissipation (Theorem~\ref{thm:gradient_flow}). Swapping blocks $A \leftrightarrow B$ and/or applying particle--hole symmetry $u \mapsto 1 - u$ if needed, we may assume $a_A > 0$ and $a_B \le a_A$.
+
+By Theorem~\ref{thm:triple_crossing}(b)--(c), there exist $t_1 < p_1 < p_2 < p_3 < t_3$ such that $\dot{z}_A(p_k) = a_A > 0$ ($k = 1, 2, 3$) and $\ddot{z}_A(p_1) \le 0$, $\ddot{z}_A(p_2) \ge 0$, $\ddot{z}_A(p_3) \le 0$. We first show $\dot{z}_A(t) > 0$ for all $t \in [p_1, p_3]$. Otherwise, at the first hitting time $t_0 \in (p_1, p_3)$ where $\dot{z}_A(t_0) = 0$, we have $\ddot{z}_A(t_0) \le 0$. Evaluating~\eqref{eq:df_logit_vel} on block $A$ at $\dot{z}_A(t_0) = 0$ gives $\ddot{z}_A(t_0) = (\rho d_{AB} p_B(t_0) / p_A(t_0))\,\dot{z}_B(t_0) \le 0$, forcing $\dot{z}_B(t_0) \le 0$ and hence $M_+(t_0) = \max(0, \max_i \dot{z}_i(t_0)) = 0$. Monotonicity of $M_+$ (Theorem~\ref{thm:linf_decay}) then gives $\dot{z}_A(p_3) \le M_+(p_3) \le 0$, contradicting $\dot{z}_A(p_3) = a_A > 0$. Thus $\dot{x}_0 = p_A \dot{z}_A > 0$ throughout $[p_1, p_3]$, so $x_0(p_1) < x_0(p_2) < x_0(p_3)$ strictly.
+
+Set $\kappa_0 = \rho d_{AB} > 0$, $\kappa_1 = \rho d_{BA} > 0$, and $c_0 = (\alpha_A - a_A)/\kappa_0$. Whenever $\dot{z}_A = a_A$, the relation $\alpha_A - \kappa_0(x_0 - x_1)/p_0 = a_A$ defines the exact level parabola $x_1 = x_0 - c_0 p_0$, along which $p_1 = x_1(1 - x_1) = p_0(1 - c_0(1 - x_0))(1 + c_0 x_0)$. Substituting into~\eqref{eq:df_logit_vel} cancels $p_0$ identically and collapses the logit acceleration on the level curve to an exact \emph{quadratic} polynomial in $x_0$:
+\begin{equation}
+  \label{eq:quad_level}
+  \ddot{z}_A\Big|_{\dot{z}_A = a_A} = \kappa_0\, Q_{c_0}(x_0), \qquad
+  Q_{c_0}(x) := \alpha_B c_0^2 x^2 + c_0\bigl(\alpha_B(2 - c_0) - 2 a_A\bigr) x + \kappa_1 c_0 + (\alpha_B - a_A)(1 - c_0).
+\end{equation}
+Since $\kappa_0 > 0$, the alternating accelerations at $x_k := x_0(p_k)$ ($x_1 < x_2 < x_3$) yield $Q_{c_0}(x_1) \le 0$, $Q_{c_0}(x_2) \ge 0$, and $Q_{c_0}(x_3) \le 0$. Comparing second divided differences,
 \[
-  g_{i_0} \;:=\; \frac{1}{t_3 - t_2}\int_{t_2}^{t_3} f_{i_0}\bigl(u^{(0)}(s)\bigr)\,ds \;-\; \frac{1}{t_2 - t_1}\int_{t_1}^{t_2} f_{i_0}\bigl(u^{(0)}(s)\bigr)\,ds \;\ne\; 0
+  \alpha_B c_0^2 (x_3 - x_1) = \frac{Q_{c_0}(x_3) - Q_{c_0}(x_2)}{x_3 - x_2} - \frac{Q_{c_0}(x_2) - Q_{c_0}(x_1)}{x_2 - x_1} \le 0,
 \]
-is strictly non-zero on \emph{every} connected graph $G$ (\lean{uncoupled_ref_strict_jump_exists}). Combining this strictly positive jump $|g_{i_0}| > 0$ with a Banach-style sup-norm contraction in logit space using~\eqref{eq:f_lip} yields our main finite-interval uniqueness theorem:
+so $\alpha_B c_0^2 \le 0$, with equality forcing $Q_{c_0} \equiv 0$. However, $Q_{c_0} \equiv 0$ is impossible: if $\alpha_B = 0$ then the linear term $-2 a_A c_0 = 0$ forces $c_0 = 0$ and constant term $-a_A = 0$, contradicting $a_A > 0$; if $c_0 = 0$ then $\alpha_A = \alpha_B = a_A$ and $x_1(p_1) = x_0(p_1)$, forcing a uniform-homogeneous trajectory by ODE uniqueness (\lean{uniform_on_Icc_of_uniform_at}). Therefore $\alpha_B c_0^2 < 0$, which forces $\alpha_B < 0$ and $c_0 \ne 0$.
 
-\begin{theorem}[Global Finite-Interval $m = 3$ Uniqueness in the Small-$\rho$ Regime]
-\label{thm:finite_small_rho}
-Let $G = (V, W)$ be any connected weighted graph, fix arbitrary finite known scan times $t_1 < t_2 < t_3$ ($T = t_3 - t_1 > 0$), box margin $\delta \in (0, 1/2]$, and snapshots $u_1, u_2 \in [\delta, 1 - \delta]^V$ with $u_1 \ne u_2$ and not both spatially uniform. Let $\delta_0 \in (0, \delta]$ be the uniform interior margin of $u^{(0)}([t_1, t_3])$, $d_{\max} = \max_k d_k$, $M_f = d_{\max}/(\delta_0(1-\delta_0))$, $L_f = 3 d_{\max}/(2\delta_0(1-\delta_0))$, and define the explicit positive threshold
-\begin{equation}
-  \label{eq:rho_star}
-  \rho_* \;=\; \min\!\left(\frac{1}{4 T L_f},\; \frac{|g_{i_0}|}{12 T M_f L_f}\right) \;>\; 0.
-\end{equation}
-Then \textbf{any} two solutions $(\rho_1, \alpha_1, u)$ and $(\rho_2, \alpha_2, v)$ of~\eqref{eq:fkpp} on $[t_1, t_3]$ remaining in $[\delta, 1 - \delta]^V$ with $0 \le \rho_1, \rho_2 < \rho_*$ that match at all three finite timestamps ($u(t_k) = v(t_k) = u_k$ for $k = 1, 2, 3$) must satisfy $\rho_1 = \rho_2$ and $\alpha_1 = \alpha_2$ (\lean{finite_interval_m3_unique_small_rho}).
-\end{theorem}
-
-\begin{proof}[Proof sketch]
-From the FTC formula on $[t_1, t_2]$, each solution obeys $\alpha_\ell = \bar{\alpha} + \rho_\ell \overline{f}(u^{(\ell)})_{12}$. Subtracting the FTC equations on $[t_1, s]$ yields the logit sup-norm contraction $D = \sup_{s,k} |z_k(s) - \tilde{z}_k(s)| \le 2 T M_f |\rho_1 - \rho_2| + 2 \rho_2 T L_f D$. Since $\rho_2 < 1/(4 T L_f)$, $D \le 4 T M_f |\rho_1 - \rho_2|$, and similarly $\|z - z^{(0)}\|_\infty \le 2 \rho_1 T M_f$. Comparing the $[t_2, t_3]$ vs.\ $[t_1, t_2]$ discrete logit-slope jumps at $i_0$ gives $(\rho_1 - \rho_2) g_u = \rho_2 (g_v - g_u)$ with $|g_u| \ge |g_{i_0}| - 4\rho_1 T M_f L_f$ and $|g_v - g_u| \le 8 T M_f L_f |\rho_1 - \rho_2|$. For $\rho_1, \rho_2 < |g_{i_0}|/(12 T M_f L_f)$, we have $8\rho_2 T M_f L_f < |g_{i_0}| - 4\rho_1 T M_f L_f \le |g_u|$, forcing $\rho_1 = \rho_2$, hence $D = 0$, $u \equiv v$ on $[t_1, t_3]$, and $\alpha_1 = \alpha_2$.
+Next, $\ddot{z}_A(p_2) \ge 0$ in~\eqref{eq:df_logit_vel} with $\dot{z}_A(p_2) = a_A > 0$ implies $\dot{z}_B(p_2) \ge a_A + a_A(x_0(p_2) - x_1(p_2))^2 / p_1(p_2) > 0$. Since $\dot{z}_B(p_2) = \alpha_B + \kappa_1 c_0 p_0(p_2)/p_1(p_2)$ and $\alpha_B < 0$, this forces $c_0 > 0$. Finally, directly factoring $Q_{c_0}(x_2) - Q_{c_0}(x_1)$ gives the exact identity
+\[
+  Q_{c_0}(x_2) - Q_{c_0}(x_1) = c_0 (x_2 - x_1) \Bigl[\alpha_B\bigl(1 - c_0(1 - x_1)\bigr) + \alpha_B(1 + c_0 x_2) - 2 a_A\Bigr].
+\]
+Because $x_1(p_1) = x_0(p_1)(1 - c_0(1 - x_1)) > 0$ implies $1 - c_0(1 - x_1) > 0$, while $1 + c_0 x_2 > 1 > 0$, $\alpha_B < 0$, $a_A > 0$, $c_0 > 0$, and $x_2 - x_1 > 0$, the right-hand side is strictly negative, contradicting $Q_{c_0}(x_1) \le 0 \le Q_{c_0}(x_2)$.
 \end{proof}
 
-\begin{remark}[Scope of $\rho_*$]
-Theorem~\ref{thm:finite_small_rho} provides an explicit finite-interval ($\Delta t > 0$) $m = 3$ uniqueness guarantee on arbitrary connected graphs in the small-$\rho$ regime. Because it relies on global worst-case box Lipschitz constants $M_f, L_f$, the certified threshold~\eqref{eq:rho_star} is conservative (e.g., $\rho_* \approx 4.05 \times 10^{-6}$ on a 3-node test graph in \texttt{verify\_noise\_and\_finite\_m3.py}), orders of magnitude below clinical diffusivity scales ($\rho \approx 0.25\,\mathrm{yr}^{-1}$). We next develop arbitrary-$\rho$ global theorems that require no small-$\rho$ or box hypothesis.
-\end{remark}
+Theorem~\ref{thm:k2_unconditional} rules out the uncoupled alternative ($\rho' = 0$) unconditionally at arbitrary $\rho > 0$ on $K_2$ and all 2-block equitable partitions; it does not yet rule out two distinct positive diffusivities $\rho_1 > \rho_2 > 0$ at large $\rho$ or arbitrary graphs $N \ge 3$ without equitable symmetry. On arbitrary connected graphs, finite-interval uniqueness for both $\rho_1, \rho_2$ in a conservative small-$\rho$ regime ($0 \le \rho_1, \rho_2 < \rho_*$), global all-$m$ unknown-interval duals, and supporting arbitrary-$\rho$ dynamical invariants (including the global $M(u)$-pairing monotonicity identity, strict decay of $\|\dot{z}\|_\infty$, and unconditional $K_2$ fixed-$\rho$ $m = 2$ uniqueness) are presented in Appendices~\ref{app:small_rho}--\ref{app:large_rho}.
 
-\subsection{Arbitrary-$\rho$ Global Dynamics, Fixed-$\rho$ Uniqueness, and $m = 3$ Impossibility}
-\label{sec:large_rho}
-
-Removing the small-$\rho$ restriction requires global structural invariants of~\eqref{eq:fkpp} that hold across all $\rho > 0$ and all $\alpha \in \R^V$. In \texttt{ConnectomeFKPP/LargeRhoGlobal.lean} we machine-check five arbitrary-$\rho$ global results.
-
-\begin{theorem}[Cubic Gradient-Flow Dissipation and Global No-Return]
-\label{thm:gradient_flow}
-Let $G = (V, W)$ be any finite weighted graph, $\rho \in \R$, and $\alpha \in \R^V$. System~\eqref{eq:fkpp} is the exact Euclidean gradient flow $\dot{u} = -\nabla E_{\rho, \alpha}(u)$ of the cubic energy functional
-\begin{equation}
-  \label{eq:energy}
-  E_{\rho, \alpha}(u) \;=\; \frac{\rho}{2} \langle u, L u \rangle - \sum_{i \in V} \alpha_i \left(\frac{u_i^2}{2} - \frac{u_i^3}{3}\right),
-  \qquad \frac{d}{dt} E_{\rho, \alpha}\bigl(u(t)\bigr) = -\|\dot{u}(t)\|_2^2 \le 0
-\end{equation}
-(\lean{hasDerivAt_fkppEnergy}). Consequently, if a solution satisfies $u(a) = u(b)$ for any $a < b$, then $u$ is stationary ($\dot{u} \equiv 0$ and $u \equiv u(a)$) on $[a, b]$ (\lean{fkpp_no_return}); in particular, network Fisher--KPP admits no periodic orbits or self-returning trajectories for any $\rho$.
-\end{theorem}
-
-\begin{theorem}[Global Monotonicity Pairing for $f(u)$ and Interior Equilibrium Uniqueness]
-\label{thm:global_mono}
-Let $G = (V, W)$ be connected. For any two interior states $u, v \in (0, 1)^V$,
-\begin{equation}
-  \label{eq:global_mono}
-  \sum_{i \in V} (u_i - v_i)\bigl(u_i(1 - v_i) + v_i(1 - u_i)\bigr)\bigl(f_i(u) - f_i(v)\bigr)
-  \;=\; (u - v)^\top \bigl(M(u) + M(v)\bigr) (u - v)
-\end{equation}
-(\lean{diffRatio_monotone_pairing_eq_quadM_sum}). Whenever $u \ne v$ and at least one of $u, v$ is non-uniform, the right-hand side is strictly positive by Theorem~\ref{thm:M_pos}. Consequently:
-\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
-  \item \textbf{Global injectivity of $f$ (\lean{diffRatio_injective_of_nonuniform}):} $f(u) = f(v)$ with $u$ non-uniform forces $u = v$.
-  \item \textbf{Unique non-uniform interior equilibrium (\lean{interior_equilibrium_unique_of_nonuniform}):} For every $\rho > 0$ and $\alpha \in \R^V$,~\eqref{eq:fkpp} has at most one non-uniform interior equilibrium $u^* \in (0, 1)^V$ (where its Hessian $\nabla^2 E_{\rho,\alpha}(u^*) = \rho M(u^*) \succ 0$ is strictly stable).
-  \item \textbf{Global non-repetition of logit velocities (\lean{logit_vel_monotone_pairing_neg}, \lean{logit_vel_ne_of_lt}):} Along any non-stationary trajectory with $\rho > 0$ and $t_1 < t_2$, if $u(t_1)$ is non-uniform then $\sum_i (u_i(t_2) - u_i(t_1))(u_i(t_2)(1-u_i(t_1)) + u_i(t_1)(1-u_i(t_2)))(\dot{z}_i(t_2) - \dot{z}_i(t_1)) < 0$, and in particular $\dot{z}(t_1) \ne \dot{z}(t_2)$.
-\end{enumerate}
-\end{theorem}
-
-\begin{proof}[Proof sketch]
-Writing $p_i(u) f_i(u) = (Lu)_i$, $p_i(v) f_i(v) = (Lv)_i$, and $(L(u-v))_i = p_i(u) f_i(u) - p_i(v) f_i(v)$, expanding $(u-v)^\top (M(u) + M(v))(u-v)$ reduces coordinatewise to the polynomial identity $2(x-y)(x(1-x)a - y(1-y)b) - (x-y)^2((1-2x)a + (1-2y)b) = (x-y)(x(1-y)+y(1-x))(a-b)$.
-\end{proof}
-
-\begin{theorem}[Global Strict Decay of Logit-Velocity Bounds at Arbitrary $\rho > 0$]
-\label{thm:linf_decay}
-Let $G = (V, W)$ be connected, $\rho > 0$, $\alpha \in \R^V$, and let $u$ solve~\eqref{eq:fkpp} on $[a, b]$ ($a < b$) with logit velocity $\dot{z}_i(t) = \alpha_i - \rho f_i(u(t))$. Define $M_+(t) = \max(0, \max_i \dot{z}_i(t))$, $M_-(t) = \min(0, \min_i \dot{z}_i(t))$, and $\|\dot{z}(t)\|_\infty = \max_i |\dot{z}_i(t)|$. Suppose $(u(a), \alpha)$ is not spatially uniform-homogeneous. Then:
-\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
-  \item $M_+(t)$ is non-increasing, and strictly decreasing ($M_+(b) < M_+(a)$) whenever $M_+(b) > 0$ (\lean{logitVelMax_strictAnti});
-  \item $M_-(t)$ is non-decreasing, and strictly increasing ($M_-(a) < M_-(b)$) whenever $M_-(b) < 0$ (\lean{logitVelMin_strictMono});
-  \item if $\dot{z}(a) \ne 0$, then $\|\dot{z}(b)\|_\infty < \|\dot{z}(a)\|_\infty$ strictly (\lean{logitSpeedLinf_strictAnti}).
-\end{enumerate}
-\end{theorem}
-
-\begin{proof}[Proof sketch]
-By Lemma~\ref{lem:logit_vel}(a), $\ddot{z}_i = -(\rho/p_i)\sum_j W_{ij}[\dot{z}_i(u_i - u_j)^2 + (\dot{z}_i - \dot{z}_j)p_j] \le 0$ at any positive spatial maximizer $i$ of $\dot{z}$. A standard $\varepsilon$-perturbation first-hitting-time argument yields $M_+(t)$ antitone. If $M_+ \equiv c > 0$ on $[a, b]$, then at $t_0 = (a+b)/2$ any maximizer $x$ with $\dot{z}_x(t_0) = c$ attains an interior local maximum ($\ddot{z}_x(t_0) = 0$), forcing $u_y(t_0) = u_x(t_0)$ and $\dot{z}_y(t_0) = c$ for every neighbor $y$; induction across connected $G$ forces $(u(t_0), \alpha)$ uniform-homogeneous, which propagates back to $u(a)$ by global ODE uniqueness (\lean{fkpp_eq_of_eq_at}, \lean{uniform_on_Icc_of_uniform_at}). Particle--hole symmetry $u \mapsto 1 - u$ yields~(b), and $\|\dot{z}\|_\infty = \max(M_+, -M_-)$ yields~(c).
-\end{proof}
-
-\begin{theorem}[Global Monotone Comparison and Arbitrary-$\rho$ Fixed-$\rho$ $m = 2$ Uniqueness]
-\label{thm:fixed_rho_m2}
-Let $\rho \ge 0$ be arbitrary and $t_1 < t_2$.
-\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
-  \item \textbf{Monotone comparison and ordered uniqueness on arbitrary $G$} (\lean{fkpp_comparison_of_le_alpha}, \lean{fixed_rho_m2_unique_of_le_alpha}): If $u$ solves $(\rho, \alpha_1)$ and $v$ solves $(\rho, \alpha_2)$ on $[t_1, t_2]$ with $\alpha_1 \le \alpha_2$ and $u(t_1) \le v(t_1)$, then $u(t) \le v(t)$ throughout $[t_1, t_2]$. Consequently, if $u(t_1) = v(t_1)$ and $u(t_2) = v(t_2)$ with $\alpha_1 \le \alpha_2$ (or $\alpha_2 \le \alpha_1$), then $\alpha_1 = \alpha_2$.
-  \item \textbf{Unconditional fixed-$\rho$ $m = 2$ uniqueness on $K_2$} (\lean{fixed_rho_m2_unique_K2}): On the two-node connectome $K_2$ ($V = \{0, 1\}$, $W_{01} > 0$), for \emph{any} $\rho \ge 0$ and \emph{unrestricted} $\alpha_1, \alpha_2 \in \R^2$, agreement at two snapshots $u(t_1) = v(t_1)$ and $u(t_2) = v(t_2)$ uniquely determines $\alpha_1 = \alpha_2$.
-\end{enumerate}
-\end{theorem}
-
-Combining Theorem~\ref{thm:linf_decay} with $K_2$ crossing invariants both strengthens Theorem~\ref{thm:dominant_node} on every connected graph (dropping all hypotheses on $[t_2, t_3]$) and yields a \emph{snapshot-checkable} arbitrary-$\rho$ uncoupling impossibility criterion on $K_2$:
-
-\begin{theorem}[Arbitrary-$\rho$ $m = 3$ Uncoupling Impossibility: One-Sided Dominance and Snapshot-Checkable $K_2$ Criteria]
-\label{thm:large_rho_m3}
-Let $t_1 < t_2 < t_3$, $\rho > 0$, and let $u$ solve~\eqref{eq:fkpp} on $[t_1, t_3]$. No uncoupled ($\rho' = 0$, arbitrary $\alpha' \in \R^V$) trajectory can match $u(t_1), u(t_2), u(t_3)$ in any of the following cases:
-\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
-  \item \textbf{One-sided first-interval extremal velocity on any connected $G$} (\lean{finite_interval_m3_uncoupling_impossible_first_interval_max}, \lean{finite_interval_m3_uncoupling_impossible_of_first_interval_dominant_max} / \lean{_min}): $(u(t_1), \alpha)$ is not uniform-homogeneous, and some vertex $i_0$ attaining $M_+(t_2) > 0$ satisfies $\frac{\logit(u_{i_0}(t_2)) - \logit(u_{i_0}(t_1))}{t_2 - t_1} \ge \dot{z}_{i_0}(t_2)$ (in particular, if $i_0$ attains $\max_j \dot{z}_j(t)$ on $[t_1, t_2]$ alone, with no restriction on $[t_2, t_3]$; symmetrically for $M_-(t_2) < 0$).
-  \item \textbf{Uniform regional vulnerability on $K_2$} (\lean{finite_interval_m3_uncoupling_impossible_K2_uniform_alpha}): $G = K_2$, $\alpha_0 = \alpha_1$, and $u_0(t_1) \ne u_1(t_1)$ (ruling out mimicry by any heterogeneous uncoupled $\alpha' \in \R^2$).
-  \item \textbf{Snapshot-checkable rank reversal on $K_2$} (\lean{finite_interval_m3_uncoupling_impossible_K2_rank_reversal}): $G = K_2$, $\alpha \in \R^2$ is unrestricted, and the observed snapshots at $t_2$ and $t_3$ satisfy $(u_0(t_2) - u_1(t_2))(u_0(t_3) - u_1(t_3)) \le 0$ with $u_0(t_2) \ne u_1(t_2)$ or $u_0(t_3) \ne u_1(t_3)$.
-\end{enumerate}
-\end{theorem}
-
-\begin{proof}[Proof sketch]
-For~(a), Theorem~\ref{thm:linf_decay}(a) forces $\dot{z}_{i_0}(s) \le M_+(s) < M_+(t_2) = \dot{z}_{i_0}(t_2)$ for all $s \in (t_2, t_3]$, so the $[t_2, t_3]$ logit average of $i_0$ is strictly less than $\dot{z}_{i_0}(t_2)$, which is $\le$ its $[t_1, t_2]$ average. For~(c), if $u_0(t_2) \le u_1(t_2)$ and $u_0(t_3) \ge u_1(t_3)$ (not both equal), an intermediate crossing $t_0 \in [t_2, t_3]$ has $u_0(t_0) = u_1(t_0)$ and $\frac{d}{dt}(u_0 - u_1)\big|_{t_0} = (\alpha_0 - \alpha_1) p_0(t_0) \ge 0$, forcing $\alpha_0 > \alpha_1$ strictly. Since $u_0 - u_1$ can therefore only cross zero from negative to positive, $u_0(t) \le u_1(t)$ holds on all of $[t_1, t_2]$, implying $f_0 \le 0 \le f_1$ and hence $\dot{z}_0(t) > \dot{z}_1(t)$ throughout $[t_1, t_2]$; applying~(a) to vertex $0$ (if $\dot{z}_0(t_2) > 0$) or the minimum-velocity analogue to vertex $1$ (if $\dot{z}_0(t_2) \le 0$) closes the proof. Part~(b) follows similarly because $u_0 - u_1$ never vanishes on $[t_1, t_3]$ when $\alpha_0 = \alpha_1$.
-\end{proof}
-
-\subsection{Global All-$m$ Unknown-Interval Duals on Equitable Partitions}
-
-To contrast with known-time uniqueness, the local eigenvector degeneracy of Theorem~\ref{thm:m3_unknown} lifts to an exact \emph{global} all-$m$ non-identifiability phenomenon on symmetric connectomes admitting a balanced 2-block equitable partition $V = A \sqcup B$ ($A, B \ne \emptyset$) with uniform cross-degree $\sum_{j \in B} W_{ij} = d_{\mathrm{cross}} > 0$ for all $i \in A$ and $\sum_{j \in A} W_{ij} = d_{\mathrm{cross}}$ for all $i \in B$. On the antisymmetric invariant manifold $u_A = x(t)$, $u_B = 1 - x(t)$ with $\alpha_A = a$, $\alpha_B = -a$, system~\eqref{eq:fkpp} reduces to $\dot{x} = -\rho d_{\mathrm{cross}}(2x - 1) + a\,x(1-x)$.
-
-\begin{theorem}[Global All-$m$ Unknown-Interval Duals vs.\ Known-Time Impossibility]
-\label{thm:all_m_dual}
-Let $(A, B)$ be a balanced 2-block equitable partition of $G$ and $x : I \to (0, 1)$ solve $\dot{x} = -\rho d_{\mathrm{cross}}(2x - 1) + a\,x(1-x)$ for any $\rho > 0$ and $a \in \R$.
-\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
-  \item \textbf{All-$m$ unknown-interval duals} (\lean{antisymmetric_all_m_unknown_interval_dual}): For any $m \ge 2$ scan times $t_1 < \dots < t_m \in I$ with $x(t_2) \ne x(t_1)$, setting $\alpha'_A = +1$, $\alpha'_B = -1$, and warped times $s_k = \logit(x(t_k)) - \logit(x(t_1))$ produces an uncoupled ($\rho' = 0$) trajectory matching the coupled ($\rho > 0$) trajectory identically across all $N$ regions and all $m$ scans.
-  \item \textbf{Known-time $m = 3$ impossibility} (\lean{antisymmetric_m3_known_time_globally_impossible}): Conversely, if $x$ is strictly monotone on $[t_1, t_3]$ and $\rho \ne 0$, then for any known finite timestamps $t_1 < t_2 < t_3$, no uncoupled ($\rho' = 0$) solution can match $u$ at $(t_1, t_2, t_3)$.
-\end{enumerate}
-\end{theorem}
-
-\begin{remark}[Biological Scope of Equitable Duals vs.\ Positive-$\alpha$ Numerical Duals]
-Theorem~\ref{thm:all_m_dual}(a) is an exact algebraic construction relying on two idealized symmetries: a perfectly balanced 2-block partition and antisymmetric rates $\alpha_B = -a$ (so one block exhibits net clearance when $a > 0$). In the biologically relevant positive-growth regime $\alpha > 0$, the irreducible M-matrix structure of $M(u_0)$ still admits a strictly positive Perron--Frobenius eigenvector $v_{\mathrm{PF}} > 0$; perturbing along $v_{\mathrm{PF}}$ yields strictly positive ($\alpha > 0, \alpha' > 0$) unknown-interval duals at $m = 3$ supported numerically (e.g., on a 6-region 2-community graph with $u_0 = (0.65^3, 0.25^3)$, $\rho = 1$, $\alpha_A = 6.9922$, $\alpha_B = 2.4434$, matched to $6.66 \times 10^{-16}$ by $\rho' = 0, \alpha' > 0$ at warped $\tau'$, and broken at $m = 4$ with ratio gap $0.0190$; see \texttt{verify\_all\_theorems.py}).
-\end{remark}
-
-\section{Practical Identifiability Under Noise and Cram\'er--Rao Lower Bounds}
+\section{Practical Identifiability Under Noise and Longitudinal Study Design}
 \label{sec:noise}
 
-Structural identifiability on noiseless snapshots is necessary but not sufficient for clinical inference. Clinical tau-PET SUVR measurements carry substantial test--retest and partial-volume noise ($\sigma_{\mathrm{PET}} \approx 0.03$--$0.06$ on the normalized $[0, 1]$ scale). In \texttt{ConnectomeFKPP/NoiseBounds.lean} we machine-check both a deterministic noise-robust $m = 2$ bound and the exact algebraic Schur-complement quadratic minimizations underlying the short-interval $m = 3$ Cram\'er--Rao lower bounds (CRLB).
+Structural identifiability on noiseless snapshots is necessary but not sufficient for clinical inference: tau-PET SUVR measurements carry substantial test--retest and partial-volume noise ($\sigma_{\mathrm{PET}} \approx 0.03$--$0.06$ on the normalized $[0, 1]$ scale).
 
-\begin{theorem}[Deterministic Noise-Robust $m = 2$ Diffusivity Lower Bound]
-\label{thm:noisy_m2}
-Let $u$ solve~\eqref{eq:fkpp} on $[t_1, t_2]$ ($t_1 < t_2$) with $\rho \ge 0$ and $\alpha_i \ge 0$ for all $i \in V$. Suppose noisy observations $\hat{u}_1, \hat{u}_2$ satisfy $|\hat{u}_{k,i} - u_i(t_k)| \le \varepsilon$ ($k = 1, 2$). Whenever any region exhibits an observed drop exceeding $2\varepsilon$, i.e., $\hat{u}_{1,i} - \varepsilon > \hat{u}_{2,i} + \varepsilon > 0$, nodal degree $d_i > 0$ and
-\begin{equation}
-  \label{eq:noisy_m2}
-  \rho \;\ge\; \frac{\log\bigl((\hat{u}_{1,i} - \varepsilon) / (\hat{u}_{2,i} + \varepsilon)\bigr)}{d_i (t_2 - t_1)} \;>\; 0
-  \qquad (\texttt{m2\_noisy\_rho\_lower\_bound}).
-\end{equation}
-\end{theorem}
-
-For $m = 3$ scans at $(t_1, t_1 + h, t_1 + \tau h)$ ($\tau > 1$) observed under additive Gaussian noise $y_k = u(t_k) + \eta_k$ with $\eta_k \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, \sigma^2 I_N)$, let $\theta = (\rho, \alpha) \in \R^{N+1}$ (fixed baseline $u_0$) or $\theta = (\rho, \alpha, u_0) \in \R^{2N+1}$ (all 3 scans noisy). The Fisher Information Matrix is $I(\theta) = \sigma^{-2} J^\top J$, and the Cram\'er--Rao variance lower bound for any locally unbiased estimator $\hat{\rho}$ is $\operatorname{Var}(\hat{\rho}) \ge (I_{\rho|\mathrm{nuis}})^{-1}$, where the Schur complement $I_{\rho|\mathrm{nuis}} = \sigma^{-2} \min_{v} \|J_\rho - J_{\mathrm{nuis}} v\|_2^2$ measures the squared $L^2$ projection residual of the $\rho$-sensitivity column onto the nuisance tangent space. By Theorem~\ref{thm:var_bridge}(c), shifting the $\rho$-column by $Y_\alpha(t) f(u_0)$ yields $c(t_1 + \tilde{h}) = -\tfrac{1}{2}\tilde{h}^2 M(u_0)\dot{u}_0 + O(\tilde{h}^3)$, reducing the leading $O(h^4)$ Schur complement to exact coordinatewise quadratic minimization:
+Consider $m = 3$ scans at $(t_1, t_1 + h, t_1 + \tau h)$ ($\tau > 1$) observed under additive Gaussian noise $y_k = u(t_k) + \eta_k$ with $\eta_k \stackrel{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0, \sigma^2 I_N)$, with parameters $\theta = (\rho, \alpha) \in \R^{N+1}$ (fixed baseline $u_0$) or $\theta = (\rho, \alpha, u_0) \in \R^{2N+1}$ (all 3 scans noisy). The Fisher Information Matrix is $I(\theta) = \sigma^{-2} J^\top J$, and by the classical Cram\'er--Rao inequality any locally unbiased estimator $\hat{\rho}$ obeys $\operatorname{Var}(\hat{\rho}) \ge (I_{\rho|\mathrm{nuis}})^{-1}$, where the Schur complement $I_{\rho|\mathrm{nuis}} = \sigma^{-2} \min_{v} \|J_\rho - J_{\mathrm{nuis}} v\|_2^2$ measures the squared $L^2$ projection residual of the $\rho$-sensitivity column onto the nuisance tangent space. By Theorem~\ref{thm:var_bridge}(c), shifting the $\rho$-column by $Y_\alpha(t) f(u_0)$ yields $c(t_1 + \tilde{h}) = -\tfrac{1}{2}\tilde{h}^2 M(u_0)\dot{u}_0 + O(\tilde{h}^3)$, reducing the leading $O(h^4)$ Schur complement to exact coordinatewise quadratic minimization.
 
 \begin{theorem}[Algebraic Schur-Complement Bounds for Short-Interval $m = 3$ CRLBs]
 \label{thm:crlb}
@@ -430,20 +336,20 @@ For equal spacing ($\tau = 2$, $h = \Delta t$), $C_{\mathrm{fixed}}(2) = \sqrt{5
 Fix total trial duration $T = t_3 - t_1 > 0$ with all three scans noisy, and parameterize the middle scan by $s = (t_2 - t_1)/T \in (0, 1)$ (so $h = sT$ and $\tau = 1/s$). The leading Schur-complement Fisher information factor $E(s) = s^2 (1 - s)^2 / \bigl(8(1 - s + s^2)\bigr)$ obeys
 \begin{equation}
   \label{eq:midpoint}
-  E(s) \;\le\; \frac{1}{96} \qquad \text{with equality if and only if} \qquad s = \frac{1}{2}
-  \qquad (\texttt{crlb\_noisy\_u0\_optimal\_midpoint}),
+  E(s) \;\le\; \frac{1}{96} \qquad \text{with equality if and only if} \qquad s = \frac{1}{2},
 \end{equation}
-via the exact identity $\frac{1}{96} - E(s) = \frac{(2s - 1)^2 (7 - 3(2s - 1)^2)}{384 (1 - s + s^2)}$.
+via the exact algebraic identity $\frac{1}{96} - E(s) = \frac{(2s - 1)^2 (7 - 3(2s - 1)^2)}{384 (1 - s + s^2)}$ (\lean{crlb_noisy_u0_optimal_midpoint}).
 \end{theorem}
 
-\subsection{Evaluation on a Human Structural Connectome at Published ADNI / BioFINDER-2 Scales}
+\subsection{Evaluation on the HCP Desikan--Killiany Connectome at Published ADNI / BioFINDER-2 Scales}
+\label{sec:hcp_eval}
 
-To quantify the practical implications of Theorems~\ref{thm:crlb}--\ref{thm:opt_midpoint} without making unverified empirical claims on patient-level scans, \texttt{verify\_noise\_and\_finite\_m3.py} computes the \emph{exact} finite-$\Delta t$ Fisher Information Matrix (by integrating the full $(2N + 1)$-parameter variational ODE via DOP853) on two weighted connectomes. The first is a hand-built 10-region Braak-staged network. The second is the real 68-region Desikan--Killiany cortical group connectome of the Human Connectome Project~\cite{vanessen2013wu}, as distributed with the ENIGMA Toolbox~\cite{lariviere2021enigma} (MRtrix3 anatomically constrained tractography with SIFT2 weighting, distance-dependent consensus thresholding, log-transformed streamline weights; rescaled here to mean weighted degree $1$ so that $\rho$ is in per-year units). On the HCP connectome, each region's baseline tau $u_{0,i}$ and vulnerability $\alpha_i$ are set by its Braak stage, using the standard six-stage Desikan--Killiany assignment of tau-PET Braak regions~\cite{scholl2016pet}, plus a small seeded jitter. Across both networks, the model parameters follow published tau-PET scales: $\rho = 0.25\,\mathrm{yr}^{-1}$, heterogeneous $\alpha_i \in [0.11, 0.38]\,\mathrm{yr}^{-1}$, $\sigma_{\mathrm{PET}} = 0.05$ and entorhinal/temporal seeding $u_0 \in [0.04, 0.46]$. The connectome is empirical, but the tau trajectories are simulated; validation on individual patient-level ADNI or BioFINDER-2 scans remains future work.
+To quantify the practical implications of Theorems~\ref{thm:crlb}--\ref{thm:opt_midpoint} on real human brain connectivity without making unverified empirical claims on patient scans, \texttt{verify\_noise\_and\_finite\_m3.py} computes the \emph{exact} finite-$\Delta t$ Fisher Information Matrix (by integrating the full $(2N + 1)$-parameter variational ODE via DOP853) on two weighted connectomes: a hand-built 10-region Braak-staged network and the real 68-region Desikan--Killiany cortical group connectome of the Human Connectome Project~\cite{vanessen2013wu} as distributed with the ENIGMA Toolbox~\cite{lariviere2021enigma} (MRtrix3 anatomically constrained tractography with SIFT2 weighting, distance-dependent consensus thresholding, log-transformed streamline weights; rescaled to mean weighted degree $1$ so $\rho$ is in $\mathrm{yr}^{-1}$). On the HCP connectome, baseline tau $u_{0,i}$ and vulnerability $\alpha_i$ follow the standard six-stage Desikan--Killiany Braak assignment~\cite{scholl2016pet} plus a small seeded jitter, with published tau-PET parameter scales: $\rho = 0.25\,\mathrm{yr}^{-1}$, heterogeneous $\alpha_i \in [0.11, 0.38]\,\mathrm{yr}^{-1}$, $\sigma_{\mathrm{PET}} = 0.05$, and entorhinal/temporal seeding $u_0 \in [0.04, 0.46]$. The structural connectome is empirical, while the tau trajectories are simulated; validation on individual longitudinal ADNI or BioFINDER-2 scans remains future work.
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{fig_crlb.pdf}
-  \caption{\textbf{Practical identifiability of $\rho$ under additive Gaussian PET noise ($\sigma_{\mathrm{PET}} = 0.05$, $\rho = 0.25\,\mathrm{yr}^{-1}$; synthetic 10-region Braak network and 68-region HCP Desikan--Killiany connectome).} \textbf{A:} Exact FIM Cram\'er--Rao relative error $\SD_{\mathrm{CRLB}}(\hat{\rho})/\rho$ versus equal inter-scan spacing $\Delta t$ for all 3 scans noisy. At short gaps, $\SD_{\mathrm{CRLB}}(\hat{\rho})$ follows the $O(\sigma/\Delta t^2)$ asymptote of Theorem~\ref{thm:crlb}; at very long gaps ($\Delta t \gtrsim 12\,\mathrm{yr}$), logistic saturation drives $\SD_{\mathrm{CRLB}}$ back up, producing a U-shaped practical identifiability window. Typical ADNI/BioFINDER-2 scan gaps (1--2 yr, shaded) lie deep in the steep short-time penalty zone. \textbf{B:} Single-subject relative error versus middle-scan placement fraction $s = (t_2 - t_1)/(t_3 - t_1)$ for fixed trial durations $T = 3\,\mathrm{yr}$ and $T = 6\,\mathrm{yr}$ ($N = 68$), confirming near-midpoint optimality ($s^* \approx 0.48$ at $T = 3\,\mathrm{yr}$, close to the small-$T$ midpoint optimum $s = 0.50$ of Theorem~\ref{thm:opt_midpoint}).}
+  \caption{\textbf{Practical identifiability of $\rho$ under additive Gaussian PET noise ($\sigma_{\mathrm{PET}} = 0.05$, $\rho = 0.25\,\mathrm{yr}^{-1}$; synthetic 10-region Braak network and 68-region HCP Desikan--Killiany connectome).} \textbf{A:} Exact FIM Cram\'er--Rao relative error $\SD_{\mathrm{CRLB}}(\hat{\rho})/\rho$ versus equal inter-scan spacing $\Delta t$ (all 3 scans noisy). At short gaps, $\SD_{\mathrm{CRLB}}(\hat{\rho})$ tracks the $O(\sigma/\Delta t^2)$ asymptote of Theorem~\ref{thm:crlb}; at long gaps ($\Delta t \gtrsim 12\,\mathrm{yr}$), logistic saturation drives $\SD_{\mathrm{CRLB}}$ back upward, producing a U-shaped identifiability window. Typical ADNI/BioFINDER-2 gaps (1--2 yr, shaded) lie deep in the steep short-time penalty zone. \textbf{B:} Single-subject relative error versus middle-scan placement $s = (t_2 - t_1)/(t_3 - t_1)$ for fixed trial durations $T = 3\,\mathrm{yr}$ and $T = 6\,\mathrm{yr}$ ($N = 68$), confirming near-midpoint optimality ($s^* \approx 0.48$ at $T = 3\,\mathrm{yr}$, close to the small-$T$ optimum $s = 0.50$ of Theorem~\ref{thm:opt_midpoint}).}
   \label{fig:crlb}
 \end{figure}
 
@@ -465,68 +371,159 @@ $\Delta t$ (yr) & Total $T$ (yr) & $N=10$ $\SD(\hat{\rho})$ & $N=68$ $\SD(\hat{\
 10.00 & 20.0 & 0.241 & 0.131 & 53\% & 7 \\
 \bottomrule
 \end{tabular}
-\caption{ADNI/BioFINDER-2 parameter-regime CRLB sweep ($N = 10$: synthetic Braak network; $N = 68$: HCP Desikan--Killiany group connectome; $\rho = 0.25\,\mathrm{yr}^{-1}$, $\sigma_{\mathrm{PET}} = 0.05$, equal spacing, all 3 scans noisy, unconstrained $\alpha \in \R^N$). Right column reports the minimum number $K = \lceil (\CV / 20\%)^2 \rceil$ of independent subjects sharing a global $\rho$ (with subject-specific unconstrained $\alpha^{(k)}, u_0^{(k)}$) needed to achieve $\CV(\hat{\rho}) \le 20\%$. Over 20 seeds of the Braak-stage jitter in $(u_0, \alpha)$, $K$ ranges over $237$--$387$ at $\Delta t = 1.5\,\mathrm{yr}$ and $31$--$49$ at $\Delta t = 3.0\,\mathrm{yr}$.}
+\caption{ADNI/BioFINDER-2 parameter-regime CRLB sweep ($N = 10$: synthetic Braak network; $N = 68$: HCP Desikan--Killiany group connectome; $\rho = 0.25\,\mathrm{yr}^{-1}$, $\sigma_{\mathrm{PET}} = 0.05$, equal spacing, all 3 scans noisy, unconstrained $\alpha \in \R^N$). Right column reports the minimum number $K = \lceil (\CV / 20\%)^2 \rceil$ of independent subjects sharing a global $\rho$ (with subject-specific unconstrained $\alpha^{(k)}, u_0^{(k)}$) needed for $\CV(\hat{\rho}) \le 20\%$. Across 20 jitter seeds in $(u_0, \alpha)$, $K$ ranges over $237$--$387$ at $\Delta t = 1.5\,\mathrm{yr}$ and $31$--$49$ at $\Delta t = 3.0\,\mathrm{yr}$.}
 \label{tab:crlb}
 \end{table}
 
-Figure~\ref{fig:crlb} and Table~\ref{tab:crlb} highlight three quantitative conclusions for longitudinal tau-PET study design:
+Figure~\ref{fig:crlb} and Table~\ref{tab:crlb} yield three concrete study-design takeaways:
 \begin{enumerate}[leftmargin=1.5em]
-  \item \textbf{Unregularized single-subject recovery is noise-dominated at 1--2 yr scan intervals:} Even though $m = 3$ known-time scans are structurally identifiable, at typical ADNI/BioFINDER-2 spacing ($\Delta t = 1.5\,\mathrm{yr}$, $T = 3\,\mathrm{yr}$), unconstrained per-region $\alpha_i$ gives single-subject $\SD_{\mathrm{CRLB}}(\hat{\rho}) = 0.861\,\mathrm{yr}^{-1}$ ($\CV = 344\%$) on the HCP connectome. Achieving $\CV \le 20\%$ without shrinkage priors on $\alpha$ requires pooling $K \approx 297$ subjects ($237$--$387$ across jitter seeds). This is consistent with empirical neuroimaging studies~\cite{chaggar2025personalised,schafer2021bayesian} relying on hierarchical Bayesian pooling or spatially regularized priors on $\alpha_i$ to estimate $\rho$ from 1--2 yr follow-up scans.
-  \item \textbf{Strong $\Delta t^{-2}$ leverage and a U-shaped identifiability window:} Doubling inter-scan spacing from $1.5\,\mathrm{yr}$ to $3.0\,\mathrm{yr}$ reduces the required pooled cohort size roughly sevenfold (from $K \approx 297$ to $K \approx 40$; $6.7$--$8.1\times$ across jitter seeds). Extending further to $\Delta t \approx 10\,\mathrm{yr}$ reaches the minimum single-subject $\CV \approx 53\%$ ($K \approx 7$), after which logistic saturation ($u_i \to 1$) attenuates $M(u(t))\dot{u}(t)$ and drives the CRLB back upward ($\Delta t \gtrsim 12\,\mathrm{yr}$, Figure~\ref{fig:crlb}A).
-  \item \textbf{Exact finite-sample tightness:} A 60-trial nonlinear least-squares Monte Carlo experiment ($N = 10$, $\Delta t = 4.0\,\mathrm{yr}$, $\sigma = 0.02$) yields empirical $\SD(\hat{\rho}) = 0.1797$ against exact FIM $\SD_{\mathrm{CRLB}}(\hat{\rho}) = 0.1730$ (ratio $1.04$), confirming that the Cram\'er--Rao bound is tight in finite samples.
+  \item \textbf{Unregularized single-subject recovery is noise-dominated at 1--2 yr spacing:} Although $m = 3$ known-time scans are structurally identifiable, unconstrained per-region $\alpha_i$ at typical ADNI/BioFINDER-2 spacing ($\Delta t = 1.5\,\mathrm{yr}$, $T = 3\,\mathrm{yr}$) yields single-subject $\SD_{\mathrm{CRLB}}(\hat{\rho}) = 0.861\,\mathrm{yr}^{-1}$ ($\CV = 344\%$) on the HCP connectome, requiring $K \approx 297$ pooled subjects ($237$--$387$ across seeds) to reach $\CV \le 20\%$. This aligns with empirical neuroimaging studies~\cite{chaggar2025personalised,schafer2021bayesian} requiring hierarchical pooling or spatial priors on $\alpha_i$ over 1--2 yr follow-up windows.
+  \item \textbf{Strong $\Delta t^{-2}$ leverage and a U-shaped identifiability window:} Doubling inter-scan spacing from $1.5\,\mathrm{yr}$ to $3.0\,\mathrm{yr}$ reduces the required pooled cohort roughly sevenfold (from $K \approx 297$ to $K \approx 40$; $6.7$--$8.1\times$ across seeds). Extending to $\Delta t \approx 10\,\mathrm{yr}$ reaches the minimum single-subject $\CV \approx 53\%$ ($K \approx 7$), after which logistic saturation ($u_i \to 1$) attenuates $M(u)\dot{u}$ and drives the CRLB back upward ($\Delta t \gtrsim 12\,\mathrm{yr}$, Figure~\ref{fig:crlb}A).
+  \item \textbf{Finite-sample tightness:} A 60-trial nonlinear least-squares Monte Carlo experiment ($N = 10$, $\Delta t = 4.0\,\mathrm{yr}$, $\sigma = 0.02$) yields empirical $\SD(\hat{\rho}) = 0.1797$ against exact FIM $\SD_{\mathrm{CRLB}}(\hat{\rho}) = 0.1730$ (ratio $1.04$), confirming finite-sample tightness of the Cram\'er--Rao bound.
 \end{enumerate}
 
-\section{Lean~4 Formalization and Numerical Verification}
-\label{sec:verification}
+\section{Discussion, Limitations, and Open Problem}
+\label{sec:discussion}
 
-All algebraic and analytical theorems in Sections~\ref{sec:M_matrix}--\ref{sec:noise} are machine-checked in Lean~4 (\lean{leanprover/lean4:v4.36.0} with Mathlib) across nine modules with zero \texttt{sorry} placeholders, default heartbeat limits, and standard Lean axioms \lean{[propext, Classical.choice, Quot.sound]} only (Table~\ref{tab:lean}). Every run of continuous integration compiles all nine modules via \texttt{lake build}, runs \texttt{\#print axioms} on all 44 flagship theorem constants, and executes both \lean{verify_all_theorems.py} (SymPy + DOP853 verification of $M(u)$, $m = 2$, $m = 3$, positive-$\alpha$ duals, and noiseless recovery) and \lean{verify_noise_and_finite_m3.py} (variational bridge convergence, explicit $\rho_*$ certification, noisy $m = 2$ bound, exact FIM CRLB sweep on the SHA-256-pinned HCP connectome, jitter-seed sensitivity, Monte Carlo MLE check, arbitrary-$\rho$ global checks, and Figure~\ref{fig:crlb}).
+Taken together, Sections~\ref{sec:m2}--\ref{sec:noise} clarify both the mathematical boundary and the clinical bottleneck of heterogeneous connectome Fisher--KPP inference. With $m = 2$ scans, trans-synaptic spread $\rho$ is completely confounded by unrestricted regional vulnerability $\alpha$, and even under $\alpha \ge 0$ can be certified only via a suprathreshold regional decline. With $m = 3$ known-time scans, strict positive-definiteness of $M(u) = P(u)J_f(u)$ guarantees local structural identifiability away from equilibria and uniform-homogeneous orbits, and at arbitrary $\rho > 0$ our universal snapshot-velocity monotonicity law and quadratic level-curve factorization completely eliminate uncoupled ($\rho' = 0$) mimicry on $K_2$ and on all 2-block equitable partitions. Practically, however, because $\rho$ enters the $m = 3$ observation map only through second-order curvature $O(\Delta t^2)$, unregularized single-subject inference is severely noise-limited at 1--2 yr intervals, making either hierarchical priors on $\alpha$ or wider inter-scan spacing ($\Delta t \approx 3$ yr) essential.
+
+\paragraph{Scope and Limitations.}
+Four boundaries of the present study should be kept explicit: (i) the variational bridge (Theorem~\ref{thm:var_bridge}) takes the standard ODE parametric sensitivity equation (\lean{IsLogitSensitivity}~\cite{coddington1955theory}) as a hypothesis, and the classical step from Gaussian Fisher information to the Cram\'er--Rao inequality in Theorem~\ref{thm:crlb} is outside the Lean formalization; (ii) the small-$\rho$ general-graph finite-interval uniqueness bound in Appendix~\ref{app:small_rho} relies on global box Lipschitz constants and is conservative ($\rho_* \approx 4 \times 10^{-6}$ on a 3-node test graph vs.\ $\rho \approx 0.25\,\mathrm{yr}^{-1}$ clinically); (iii) Theorem~\ref{thm:k2_unconditional} rules out uncoupled ($\rho' = 0$) mimicry on $K_2$ and 2-block equitable reductions rather than general pairs $\rho_1 \ne \rho_2 > 0$ on arbitrary graphs; and (iv) Section~\ref{sec:hcp_eval} combines an empirical human structural connectome with simulated tau trajectories at published parameter scales rather than individual patient-level PET scans.
+
+\paragraph{Remaining Open Problem.}
+With small-$\rho$ finite-interval uniqueness on all connected graphs (Appendix~\ref{app:small_rho}), arbitrary-$\rho$ dynamical invariants and $K_2$ fixed-$\rho$ $m = 2$ uniqueness (Appendix~\ref{app:large_rho}), and unconditional arbitrary-$\rho$ $m = 3$ uncoupling impossibility on $K_2$ and all 2-block equitable partitions (Theorem~\ref{thm:k2_unconditional}) now proved and machine-checked in Lean~4, two crisp frontiers remain open (tracked at \url{https://alzh.ai/unsolved/connectome-tau-fkpp-global-m3-injectivity}):
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Fixed-$\rho$ $m = 2$ uniqueness for $N \ge 3$:} On $K_2$, fixed-$\rho$ $m = 2$ uniqueness (Theorem~\ref{thm:fixed_rho_m2}(b)) follows from the cooperative $2 \times 2$ Metzler structure~\cite{smith1995monotone} of the linearized difference ODE $\dot{d} = (-\rho L + D(t))d + P(t)\delta$. For $N \ge 3$, an explicit piecewise-constant symmetric Metzler test on $P_3$ (\texttt{verify\_noise\_and\_finite\_m3.py}, Check~5D) achieves $\det(K) = -1.05 \times 10^4 < 0$, showing numerically that any proof of fixed-$\rho$ $m = 2$ uniqueness for $N \ge 3$ must exploit the nonlinear Fisher--KPP coupling between $D_i(t) = \alpha_i(1 - 2u_i(t))$ and $p_i(t) = u_i(t)(1 - u_i(t))$.
+  \item \textbf{Unrestricted arbitrary-$\rho$ global finite-interval $m = 3$ injectivity ($\rho_1 \ne \rho_2$ and general $N \ge 3$):} Numerically, two-$\rho$ continuation sweeps on $K_2$ detect zero collisions, and across 2{,}440 random finite-interval trajectories on $K_2$, $P_3$, $K_3$, and $K_4$ the Schur-shifted third-scan sensitivity $y(t_3) = \partial_\rho u(t_3)\big|_{u(t_1), u(t_2)}$ obeys $\langle y(t_3), \alpha'(\rho) - f(u(t_3)) \rangle > 0$ without exception. Proving or disproving global injectivity remains open:
+\end{enumerate}
+
+\begin{conjecture}[Arbitrary-$\rho$ Global Finite-Interval Injectivity at $m = 3$ Known Timestamps]
+Let $G = (V, W)$ be connected, fix arbitrary known finite times $t_1 < t_2 < t_3$, and let $u_1 \in (0, 1)^V$. If $(\rho_1, \alpha_1), (\rho_2, \alpha_2) \in \R_{\ge 0} \times \R^V$ (without a small-$\rho$ restriction) generate non-stationary trajectories on $[t_1, t_3]$ that agree at $t_1, t_2, t_3$ and are not simultaneously spatially uniform in $(u_1, \alpha_1, \alpha_2)$, must $(\rho_1, \alpha_1) = (\rho_2, \alpha_2)$?
+\end{conjecture}
+
+\paragraph{Data and Acknowledgements.} The 68-region structural connectome is the HCP group-average Desikan--Killiany cortical matrix distributed with the ENIGMA Toolbox~\cite{lariviere2021enigma} (BSD 3-Clause), included unchanged in \texttt{data/connectomes/hcp\_dk68/} with its source commit and SHA-256 checksums. Data were provided in part by the Human Connectome Project, WU-Minn Consortium (Principal Investigators: David Van Essen and Kamil Ugurbil; 1U54MH091657), funded by the 16 NIH Institutes and Centers that support the NIH Blueprint for Neuroscience Research, and by the McDonnell Center for Systems Neuroscience at Washington University.
+
+\paragraph{Methodology Disclosure.} Problem exploration, numerical counterexample searches, and Lean~4 proof engineering were conducted with AI-assisted formalization workflows, with every theorem independently verified by the Lean~4 kernel (\texttt{lake build}, \texttt{\#print axioms}) and the accompanying symbolic/numerical test suites.
+
+\appendix
+
+\section{Small-$\rho$ Finite-Interval Uniqueness and Equitable Duals}
+\label{app:small_rho}
+
+In \texttt{ConnectomeFKPP/FiniteIntervalM3.lean} and \texttt{ConnectomeFKPP/EquitableDuals.lean} we establish three auxiliary finite-interval results on general connected graphs.
+
+\begin{lemma}[Global Logit-Space Lipschitz Bound]
+\label{lem:f_lip}
+On any compact interior box $[\delta, 1 - \delta]^V$ ($0 < \delta \le 1/2$), if $\|\logit(u) - \logit(v)\|_\infty \le B$ then $|f_i(u) - f_i(v)| \le \frac{3 d_i}{2\delta(1 - \delta)} B$ (\lean{diffRatio_sub_abs_le_of_box}).
+\end{lemma}
+
+\begin{theorem}[Global Finite-Interval $m = 3$ Uniqueness in the Small-$\rho$ Regime]
+\label{thm:finite_small_rho}
+Let $G = (V, W)$ be any connected weighted graph, fix arbitrary finite known scan times $t_1 < t_2 < t_3$ ($T = t_3 - t_1 > 0$), box margin $\delta \in (0, 1/2]$, and snapshots $u_1, u_2 \in [\delta, 1 - \delta]^V$ with $u_1 \ne u_2$ and not both spatially uniform. Let $u^{(0)}(t) = \sigma(\logit(u_1) + \bar{\alpha}(t - t_1))$ be the uncoupled reference matching $(u_1, u_2)$ with box margin $\delta_0 \in (0, \delta]$, $d_{\max} = \max_k d_k$, $M_f = d_{\max}/(\delta_0(1-\delta_0))$, and $L_f = 3 d_{\max}/(2\delta_0(1-\delta_0))$. By Lemma~\ref{lem:logit_vel}, there exists an extremal vertex $i_0$ whose uncoupled drift jump $g_{i_0} = \overline{f_{i_0}(u^{(0)})}_{23} - \overline{f_{i_0}(u^{(0)})}_{12}$ is strictly non-zero (\lean{uncoupled_ref_strict_jump_exists}). Defining
+\begin{equation}
+  \label{eq:rho_star}
+  \rho_* \;=\; \min\!\left(\frac{1}{4 T L_f},\; \frac{|g_{i_0}|}{12 T M_f L_f}\right) \;>\; 0,
+\end{equation}
+any two solutions $(\rho_1, \alpha_1, u)$ and $(\rho_2, \alpha_2, v)$ of~\eqref{eq:fkpp} on $[t_1, t_3]$ remaining in $[\delta, 1 - \delta]^V$ with $0 \le \rho_1, \rho_2 < \rho_*$ that agree at $t_1, t_2, t_3$ satisfy $\rho_1 = \rho_2$ and $\alpha_1 = \alpha_2$ (\lean{finite_interval_m3_unique_small_rho}).
+\end{theorem}
+
+Because~\eqref{eq:rho_star} uses worst-case global box Lipschitz constants, $\rho_*$ is conservative (e.g., $\rho_* \approx 4.05 \times 10^{-6}$ on a 3-node test graph in \texttt{verify\_noise\_and\_finite\_m3.py} versus $\rho \approx 0.25\,\mathrm{yr}^{-1}$ clinically). Along any trajectory where a single vertex dominates its neighbors' logit velocity across $[t_1, t_3]$, Lemma~\ref{lem:logit_vel} also rules out uncoupled mimicry at arbitrary $\rho \ne 0$ (\lean{finite_interval_m3_uncoupling_impossible_of_dominant_node}).
+
+By contrast, when scan intervals are \emph{unknown}, the local $M(u_0)$-eigenvector degeneracy of Theorem~\ref{thm:m3_local}(b) lifts to an exact global all-$m$ non-identifiability family on balanced 2-block equitable partitions ($d_{AB} = d_{BA} = d_{\mathrm{cross}} > 0$):
+
+\begin{theorem}[Global All-$m$ Unknown-Interval Duals on Balanced 2-Block Equitable Partitions]
+\label{thm:all_m_dual}
+Let $(A, B)$ be a balanced 2-block equitable partition of $G$ and $x : I \to (0, 1)$ solve $\dot{x} = -\rho d_{\mathrm{cross}}(2x - 1) + a\,x(1-x)$ for any $\rho > 0$ and $a \in \R$ (giving the antisymmetric solution $u_A = x$, $u_B = 1 - x$, $\alpha_A = a$, $\alpha_B = -a$).
+\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
+  \item \textbf{All-$m$ unknown-interval duals (\lean{antisymmetric_all_m_unknown_interval_dual}):} For any $m \ge 2$ scan times $t_1 < \dots < t_m \in I$ with $x(t_2) \ne x(t_1)$, setting $\alpha'_A = +1$, $\alpha'_B = -1$, and warped times $s_k = \logit(x(t_k)) - \logit(x(t_1))$ produces an uncoupled ($\rho' = 0$) trajectory matching $u$ identically across all $N$ regions and all $m$ scans.
+  \item \textbf{Known-time $m = 3$ impossibility (\lean{antisymmetric_m3_known_time_globally_impossible}):} Conversely, if $x$ is strictly monotone on $[t_1, t_3]$ and $\rho \ne 0$, no uncoupled trajectory matches $u$ at known timestamps $(t_1, t_2, t_3)$ (subsumed unconditionally by Theorem~\ref{thm:k2_unconditional}).
+\end{enumerate}
+\end{theorem}
+
+Theorem~\ref{thm:all_m_dual}(a) relies on idealized block balance and antisymmetric rates $\alpha_B = -a$ (net clearance on one block). In the biologically relevant positive-growth regime $\alpha > 0$, perturbing along the positive Perron--Frobenius eigenvector of $M(u_0)$ yields strictly positive ($\alpha > 0, \alpha' > 0$) unknown-interval $m = 3$ duals verified numerically in \texttt{verify\_all\_theorems.py} (matched to $6.66 \times 10^{-16}$ at $m = 3$ and broken at $m = 4$).
+
+\section{Arbitrary-$\rho$ Global Dynamical Invariants}
+\label{app:large_rho}
+
+In \texttt{ConnectomeFKPP/LargeRhoGlobal.lean} we machine-check five arbitrary-$\rho$ global properties that underpin Section~\ref{sec:finite_m3} and constrain large-$\rho$ dynamics on arbitrary connected graphs. Two of these rest on classical structure, which we formalize here rather than claim as new:
+\begin{itemize}[leftmargin=1.5em]
+  \item Because $L$ is symmetric, network Fisher--KPP is an exact Euclidean gradient flow, so energy dissipation and the absence of periodic orbits (Theorem~\ref{thm:gradient_flow}) are standard~\cite{hirsch2013differential}.
+  \item Because the off-diagonal Jacobian entries $\rho W_{ij}$ are non-negative, the system is cooperative, so the comparison principle in Theorem~\ref{thm:fixed_rho_m2}(a) is the classical Kamke--M\"uller theorem~\cite{muller1927fundamentaltheorem,kamke1932theorie,hirsch1985systems,smith1995monotone}.
+\end{itemize}
+The new contributions in this appendix are the exact $M(u)$-pairing monotonicity identity~\eqref{eq:global_mono}, the strict decay of $\|\dot{z}\|_\infty$ via a discrete maximum principle for logit velocity, and their application (together with Theorem~\ref{thm:triple_crossing}--\ref{thm:k2_unconditional}) to the discrete-snapshot inverse problem.
+
+\begin{theorem}[Gradient-Flow Dissipation and Global No-Return~\cite{hirsch2013differential}]
+\label{thm:gradient_flow}
+For any weighted graph $G$, $\rho \in \R$, and $\alpha \in \R^V$, system~\eqref{eq:fkpp} is the gradient flow $\dot{u} = -\nabla E_{\rho, \alpha}(u)$ of
+\begin{equation}
+  \label{eq:energy}
+  E_{\rho, \alpha}(u) = \frac{\rho}{2}\langle u, Lu \rangle - \sum_{i \in V} \alpha_i \left(\frac{u_i^2}{2} - \frac{u_i^3}{3}\right),
+  \qquad \frac{d}{dt} E_{\rho,\alpha}(u(t)) = -\|\dot{u}(t)\|_2^2 \le 0
+\end{equation}
+(\lean{hasDerivAt_fkppEnergy}). Consequently, $u(a) = u(b)$ ($a < b$) forces $u$ to be stationary on $[a, b]$ (\lean{fkpp_no_return}).
+\end{theorem}
+
+\begin{theorem}[Global Monotonicity Pairing for $f(u)$ and Interior Equilibrium Uniqueness]
+\label{thm:global_mono}
+Let $G = (V, W)$ be connected. For any $u, v \in (0, 1)^V$ (\lean{diffRatio_monotone_pairing_eq_quadM_sum}),
+\begin{equation}
+  \label{eq:global_mono}
+  \sum_{i \in V} (u_i - v_i)\bigl(u_i(1 - v_i) + v_i(1 - u_i)\bigr)\bigl(f_i(u) - f_i(v)\bigr)
+  \;=\; (u - v)^\top \bigl(M(u) + M(v)\bigr) (u - v).
+\end{equation}
+By Theorem~\ref{thm:M_pos}, the right-hand side is strictly positive whenever $u \ne v$ and at least one of $u, v$ is non-uniform. Consequently: (a) $f$ is globally injective on non-uniform states (\lean{diffRatio_injective_of_nonuniform}); (b) for every $\rho > 0$ and $\alpha \in \R^V$,~\eqref{eq:fkpp} has at most one non-uniform interior equilibrium $u^* \in (0, 1)^V$ (\lean{interior_equilibrium_unique_of_nonuniform}); and (c) along any non-stationary $\rho > 0$ trajectory starting non-uniform, $\dot{z}(t_1) \ne \dot{z}(t_2)$ for all $t_1 < t_2$ (\lean{logit_vel_ne_of_lt}).
+\end{theorem}
+
+\begin{theorem}[Global Strict Decay of Logit-Velocity Bounds at Arbitrary $\rho > 0$]
+\label{thm:linf_decay}
+Let $G = (V, W)$ be connected, $\rho > 0$, $\alpha \in \R^V$, and let $u$ solve~\eqref{eq:fkpp} on $[a, b]$ ($a < b$) with $(u(a), \alpha)$ not uniform-homogeneous. Set $M_+(t) = \max(0, \max_i \dot{z}_i(t))$, $M_-(t) = \min(0, \min_i \dot{z}_i(t))$, and $\|\dot{z}(t)\|_\infty = \max_i |\dot{z}_i(t)|$. Then: (a) $M_+(t)$ is non-increasing and strictly decreasing wherever $M_+(b) > 0$ (\lean{logitVelMax_strictAnti}); (b) $M_-(t)$ is non-decreasing and strictly increasing wherever $M_-(b) < 0$ (\lean{logitVelMin_strictMono}); and (c) if $\dot{z}(a) \ne 0$, then $\|\dot{z}(b)\|_\infty < \|\dot{z}(a)\|_\infty$ strictly (\lean{logitSpeedLinf_strictAnti}).
+\end{theorem}
+
+\begin{theorem}[Cooperative Comparison and Arbitrary-$\rho$ Fixed-$\rho$ $m = 2$ Uniqueness]
+\label{thm:fixed_rho_m2}
+Let $\rho \ge 0$ be arbitrary and $t_1 < t_2$.
+\begin{enumerate}[label=(\alph*), leftmargin=1.8em]
+  \item \textbf{Monotone comparison and ordered uniqueness on all $G$} (\lean{fkpp_comparison_of_le_alpha}, \lean{fixed_rho_m2_unique_of_le_alpha}; classical Kamke--M\"uller comparison~\cite{muller1927fundamentaltheorem,kamke1932theorie,hirsch1985systems,smith1995monotone} formalized here): If $u$ solves $(\rho, \alpha_1)$ and $v$ solves $(\rho, \alpha_2)$ on $[t_1, t_2]$ with $\alpha_1 \le \alpha_2$ and $u(t_1) \le v(t_1)$, then $u(t) \le v(t)$ throughout $[t_1, t_2]$. Thus $u(t_1) = v(t_1)$ and $u(t_2) = v(t_2)$ with $\alpha_1 \le \alpha_2$ (or $\alpha_2 \le \alpha_1$) forces $\alpha_1 = \alpha_2$.
+  \item \textbf{Unconditional fixed-$\rho$ $m = 2$ uniqueness on $K_2$} (\lean{fixed_rho_m2_unique_K2}): On $K_2$ ($V = \{0, 1\}$, $W_{01} > 0$), for any $\rho \ge 0$ and unrestricted $\alpha_1, \alpha_2 \in \R^2$, agreement at two snapshots $u(t_1) = v(t_1)$ and $u(t_2) = v(t_2)$ uniquely determines $\alpha_1 = \alpha_2$.
+\end{enumerate}
+\end{theorem}
+
+Combining Theorem~\ref{thm:linf_decay} with~\eqref{eq:ftc} also yields one-sided first-interval dominance uncoupling impossibility on every connected graph (\lean{finite_interval_m3_uncoupling_impossible_first_interval_max}, dropping all assumptions on $[t_2, t_3]$), as well as specialized uniform-$\alpha$ and snapshot-checkable scan-2-to-scan-3 rank-reversal impossibility theorems on $K_2$ (\lean{finite_interval_m3_uncoupling_impossible_K2_uniform_alpha}, \lean{finite_interval_m3_uncoupling_impossible_K2_rank_reversal}), now subsumed unconditionally by Theorem~\ref{thm:k2_unconditional}.
+
+\section{Lean~4 Formalization and Verification Summary}
+\label{app:lean}
+
+All algebraic and analytical theorems in this manuscript are machine-checked in Lean~4 (\lean{leanprover/lean4:v4.36.0} with Mathlib) across ten modules with zero \texttt{sorry} placeholders, default heartbeat limits, and standard Lean axioms \lean{[propext, Classical.choice, Quot.sound]} only (Table~\ref{tab:lean}). Continuous integration builds all ten modules via \texttt{lake build}, runs \texttt{\#print axioms} on all 50 flagship constants, and executes both \lean{verify_all_theorems.py} and \lean{verify_noise_and_finite_m3.py}.
 
 \begin{table}[htbp]
 \centering
 \scriptsize
 \begin{tabular}{@{}l >{\raggedright\arraybackslash}p{7.4cm} l@{}}
 \toprule
-Paper Result & Lean~4 Theorem Constant & Module \\
+Manuscript Result & Lean~4 Theorem Constant & Module \\
 \midrule
-Theorem~\ref{thm:M_pos} (SOS \& PD) & \nolinkurl{quadM_eq_sos}, \nolinkurl{quadM_pos_of_nonuniform} & \nolinkurl{MMatrix.lean} \\
 Theorem~\ref{thm:m2} ($m=2$ global) & \nolinkurl{m2_uncoupled_mimic}, \nolinkurl{m2_nonneg_mimic_iff}, \nolinkurl{m2_nonneg_rho_degree_lower_bound} & \nolinkurl{SnapshotsM2.lean} \\
-Theorem~\ref{thm:cont} (Continuous) & \nolinkurl{continuous_time_identifiability} & \nolinkurl{ContinuousAndM3.lean} \\
+Theorem~\ref{thm:noisy_m2} (Noisy $m=2$) & \nolinkurl{m2_noisy_rho_lower_bound} & \nolinkurl{NoiseBounds.lean} \\
+Theorem~\ref{thm:M_pos} (SOS \& PD) & \nolinkurl{quadM_eq_sos}, \nolinkurl{quadM_pos_of_nonuniform} & \nolinkurl{MMatrix.lean} \\
 Theorem~\ref{thm:var_bridge} (ODE bridge) & \nolinkurl{true_snapshot_divided_diff_tendsto_taylorMapKnown}, \nolinkurl{true_snapshot_divided_diff_tendsto_taylorMapUnknown}, \nolinkurl{u_space_schur_shift_second_deriv} & \nolinkurl{VariationalBridge.lean} \\
-Theorems~\ref{thm:m3_known}--\ref{thm:m3_unknown} & \nolinkurl{m3_known_time_full_rank_iff}, \nolinkurl{m3_laplacian_eigenvector_no_degeneracy}, \nolinkurl{m3_unknown_tau_full_rank_iff} & \nolinkurl{ContinuousAndM3.lean} \\
-Eq.~\eqref{eq:ftc} (FTC criterion) & \nolinkurl{m3_known_uncoupling_integral_iff} & \nolinkurl{ContinuousAndM3.lean} \\
-Lemma~\ref{lem:logit_vel} (Drift \& Lip.) & \nolinkurl{hasDerivAt_diffRatio_logit_vel}, \nolinkurl{diffRatio_sub_abs_le_of_box} & \nolinkurl{FiniteIntervalM3.lean} \\
-Theorem~\ref{thm:dominant_node} (Dom.\ node) & \nolinkurl{finite_interval_m3_uncoupling_impossible_of_dominant_node} & \nolinkurl{FiniteIntervalM3.lean} \\
-Theorem~\ref{thm:finite_small_rho} (Small-$\rho$ $m=3$) & \nolinkurl{uncoupled_ref_strict_jump_exists}, \nolinkurl{finite_interval_m3_unique_small_rho} & \nolinkurl{FiniteIntervalM3.lean} \\
+Theorem~\ref{thm:m3_local} (Local $m=3$) & \nolinkurl{continuous_time_identifiability}, \nolinkurl{m3_known_time_full_rank_iff}, \nolinkurl{m3_laplacian_eigenvector_no_degeneracy}, \nolinkurl{m3_unknown_tau_full_rank_iff} & \nolinkurl{ContinuousAndM3.lean} \\
+Eq.~\eqref{eq:ftc} & \nolinkurl{m3_known_uncoupling_integral_iff} & \nolinkurl{ContinuousAndM3.lean} \\
+Lemma~\ref{lem:logit_vel} \&~\ref{lem:f_lip} & \nolinkurl{hasDerivAt_diffRatio_logit_vel}, \nolinkurl{diffRatio_sub_abs_le_of_box} & \nolinkurl{FiniteIntervalM3.lean} \\
+Theorem~\ref{thm:triple_crossing} (Triple cross.) & \nolinkurl{no_two_uniform_snapshots}, \nolinkurl{snapshot_logitVel_strictAnti_of_uncoupling}, \nolinkurl{m3_uncoupling_forces_triple_crossing} & \nolinkurl{SnapshotMonotonicity.lean} \\
+Theorem~\ref{thm:k2_unconditional} (Arb.-$\rho$ $K_2$/2-blk) & \nolinkurl{finite_interval_m3_uncoupling_impossible_two_block_equitable}, \nolinkurl{finite_interval_m3_uncoupling_impossible_K2} & \nolinkurl{SnapshotMonotonicity.lean} \\
+Theorems~\ref{thm:crlb}--\ref{thm:opt_midpoint} (Alg.\ CRLB) & \nolinkurl{crlb_schur_fixed_u0}, \nolinkurl{crlb_schur_noisy_u0}, \nolinkurl{crlb_noisy_u0_optimal_midpoint} & \nolinkurl{NoiseBounds.lean} \\
+Theorem~\ref{thm:finite_small_rho} (Small-$\rho$ $m=3$) & \nolinkurl{uncoupled_ref_strict_jump_exists}, \nolinkurl{finite_interval_m3_unique_small_rho}, \nolinkurl{finite_interval_m3_uncoupling_impossible_of_dominant_node} & \nolinkurl{FiniteIntervalM3.lean} \\
+Theorem~\ref{thm:all_m_dual} (Equitable) & \nolinkurl{antisymmetric_all_m_unknown_interval_dual}, \nolinkurl{antisymmetric_m3_known_time_globally_impossible} & \nolinkurl{EquitableDuals.lean} \\
 Theorem~\ref{thm:gradient_flow} (Energy) & \nolinkurl{hasDerivAt_fkppEnergy}, \nolinkurl{fkpp_no_return} & \nolinkurl{LargeRhoGlobal.lean} \\
 Theorem~\ref{thm:global_mono} ($f$ inject.) & \nolinkurl{diffRatio_monotone_pairing_eq_quadM_sum}, \nolinkurl{diffRatio_injective_of_nonuniform}, \nolinkurl{interior_equilibrium_unique_of_nonuniform}, \nolinkurl{logit_vel_ne_of_lt} & \nolinkurl{LargeRhoGlobal.lean} \\
 Theorem~\ref{thm:linf_decay} ($\ell_\infty$ decay) & \nolinkurl{logitVelMax_strictAnti}, \nolinkurl{logitVelMin_strictMono}, \nolinkurl{logitSpeedLinf_strictAnti} & \nolinkurl{LargeRhoGlobal.lean} \\
 Theorem~\ref{thm:fixed_rho_m2} (Fixed-$\rho$) & \nolinkurl{fkpp_comparison_of_le_alpha}, \nolinkurl{fixed_rho_m2_unique_of_le_alpha}, \nolinkurl{fixed_rho_m2_unique_K2} & \nolinkurl{LargeRhoGlobal.lean} \\
-Theorem~\ref{thm:large_rho_m3} (Arb.-$\rho$ $m=3$) & \nolinkurl{finite_interval_m3_uncoupling_impossible_first_interval_max}, \nolinkurl{finite_interval_m3_uncoupling_impossible_K2_uniform_alpha}, \nolinkurl{finite_interval_m3_uncoupling_impossible_K2_rank_reversal} & \nolinkurl{LargeRhoGlobal.lean} \\
-Theorem~\ref{thm:all_m_dual} (Equitable) & \nolinkurl{antisymmetric_all_m_unknown_interval_dual}, \nolinkurl{antisymmetric_m3_known_time_globally_impossible} & \nolinkurl{EquitableDuals.lean} \\
-Theorem~\ref{thm:noisy_m2} (Noisy $m=2$) & \nolinkurl{m2_noisy_rho_lower_bound} & \nolinkurl{NoiseBounds.lean} \\
-Theorems~\ref{thm:crlb}--\ref{thm:opt_midpoint} (Alg.\ CRLB) & \nolinkurl{crlb_schur_fixed_u0}, \nolinkurl{crlb_schur_noisy_u0}, \nolinkurl{crlb_noisy_u0_optimal_midpoint} & \nolinkurl{NoiseBounds.lean} \\
+Aux.\ arb.-$\rho$ $m=3$ & \nolinkurl{finite_interval_m3_uncoupling_impossible_first_interval_max}, \nolinkurl{finite_interval_m3_uncoupling_impossible_K2_uniform_alpha}, \nolinkurl{finite_interval_m3_uncoupling_impossible_K2_rank_reversal} & \nolinkurl{LargeRhoGlobal.lean} \\
 \bottomrule
 \end{tabular}
-\caption{Exact correspondence between results in this manuscript and machine-checked Lean~4 constants in \texttt{ConnectomeFKPP} (9 modules, 44 CI axiom-checked constants, \texttt{0 sorry}, standard axioms only).}
+\caption{Exact correspondence between manuscript theorems and machine-checked Lean~4 constants in \texttt{ConnectomeFKPP} (10 modules, 50 CI axiom-checked constants, \texttt{0 sorry}, standard axioms only).}
 \label{tab:lean}
 \end{table}
-
-\paragraph{Data and Acknowledgements.} The 68-region structural connectome is the HCP group-average Desikan--Killiany cortical matrix distributed with the ENIGMA Toolbox~\cite{lariviere2021enigma} (BSD 3-Clause), included unchanged in \texttt{data/connectomes/hcp\_dk68/} with its source commit and SHA-256 checksums. Data were provided in part by the Human Connectome Project, WU-Minn Consortium (Principal Investigators: David Van Essen and Kamil Ugurbil; 1U54MH091657), funded by the 16 NIH Institutes and Centers that support the NIH Blueprint for Neuroscience Research, and by the McDonnell Center for Systems Neuroscience at Washington University.
-
-\paragraph{Methodology Disclosure.} Problem exploration, numerical counterexample searches, and Lean~4 proof engineering were conducted with AI-assisted formalization workflows, with every theorem independently verified by the Lean~4 kernel (\texttt{lake build}, \texttt{\#print axioms}) and the accompanying symbolic/numerical test suites.
-
-\section{Remaining Open Problem: Arbitrary-$\rho$ Global Finite-Interval Injectivity}
-\label{sec:open}
-
-Theorems~\ref{thm:finite_small_rho} and~\ref{thm:gradient_flow}--\ref{thm:large_rho_m3} resolve finite-interval ($\Delta t > 0$) $m = 3$ uniqueness in the small-$\rho$ regime on arbitrary connected graphs, establish global arbitrary-$\rho$ energy dissipation, monotonicity of $f$, equilibrium uniqueness, $\ell_\infty$ logit-speed decay, unconditional fixed-$\rho$ $m = 2$ uniqueness on $K_2$, and arbitrary-$\rho$ $m = 3$ uncoupling impossibility under one-sided first-interval dominance (all connected $G$) as well as uniform $\alpha$ or scan-2-to-scan-3 rank reversals ($K_2$). Two sharp structural frontiers remain open:
-\begin{enumerate}[leftmargin=1.5em]
-  \item \textbf{Fixed-$\rho$ $m = 2$ uniqueness for $N \ge 3$:} On $K_2$, Theorem~\ref{thm:fixed_rho_m2}(b) holds purely from the cooperative $2 \times 2$ Metzler structure of the linearized difference ODE $\dot{d} = (-\rho L + D(t)) d + P(t)\delta$. For $N \ge 3$, however, an explicit piecewise-constant symmetric Metzler test on $P_3$ (verified in \texttt{verify\_noise\_and\_finite\_m3.py}, Check~5D) achieves $\det(K) = -1.05 \times 10^4 < 0$, proving that any proof of fixed-$\rho$ $m = 2$ uniqueness for $N \ge 3$ must exploit the actual nonlinear Fisher--KPP coupling between $D_i(t) = \alpha_i(1 - 2u_i(t))$ and $p_i(t) = u_i(t)(1 - u_i(t))$.
-  \item \textbf{Unrestricted arbitrary-$\rho$ $m = 3$ global injectivity:} Across 33{,}642 finite-gap collinear logit triples on $K_2$ (including deep-valley velocity rebounds and double-crossing trajectories), the speed ratio $v_1 / v_2 = \frac{(z(t_2) - z(t_1))/(t_2 - t_1)}{(z(t_3) - z(t_2))/(t_3 - t_2)}$ never fell below $1$, and two-$\rho$ continuation sweeps detected zero collisions. Proving or disproving global arbitrary-$\rho$ injectivity remains open (tracked at \url{https://alzh.ai/unsolved/connectome-tau-fkpp-global-m3-injectivity}):
-\end{enumerate}
-
-\begin{conjecture}[Arbitrary-$\rho$ Global Finite-Interval Injectivity at $m = 3$ Known Timestamps]
-Let $G = (V, W)$ be connected, fix arbitrary known finite times $t_1 < t_2 < t_3$, and let $u_1 \in (0, 1)^V$. If $(\rho_1, \alpha_1), (\rho_2, \alpha_2) \in \R_{\ge 0} \times \R^V$ (without a small-$\rho$ restriction) generate non-stationary trajectories on $[t_1, t_3]$ that agree at $t_1, t_2, t_3$ and are not simultaneously spatially uniform in $(u_1, \alpha_1, \alpha_2)$, must $(\rho_1, \alpha_1) = (\rho_2, \alpha_2)$?
-\end{conjecture}
 
 \bibliographystyle{plain}
 \bibliography{references}

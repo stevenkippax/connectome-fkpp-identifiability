@@ -7,6 +7,7 @@ import ConnectomeFKPP.VariationalBridge
 import ConnectomeFKPP.FiniteIntervalM3
 import ConnectomeFKPP.NoiseBounds
 import ConnectomeFKPP.LargeRhoGlobal
+import ConnectomeFKPP.SnapshotMonotonicity
 
 /-!
 # Connectome Fisher–KPP Identifiability (`connectome-tau-fkpp-identifiability`)
@@ -60,4 +61,11 @@ in connectome Fisher–KPP models on arbitrary connected weighted graphs `G = (V
   `K₂` fixed-`ρ` `m = 2` uniqueness (`fixed_rho_m2_unique_K2`), plus one-sided first-interval
   dominant-node impossibility on arbitrary connected graphs and uniform-`α` and snapshot-checkable
   rank-reversal `m = 3` uncoupling impossibility on `K₂`.
+* `ConnectomeFKPP.SnapshotMonotonicity`: No two uniform snapshots (`no_two_uniform_snapshots`),
+  the universal snapshot-velocity monotonicity law (`snapshot_logitVel_strictAnti_of_uncoupling`)
+  and forced triple level-crossing theorem (`m3_uncoupling_forces_triple_crossing`) on every
+  connected graph `G` at arbitrary `ρ > 0`, and **unconditional arbitrary-`ρ` finite-interval
+  `m = 3` uncoupling impossibility on all 2-block equitable partitions and on `K₂`**
+  (`finite_interval_m3_uncoupling_impossible_two_block_equitable`,
+  `finite_interval_m3_uncoupling_impossible_K2`).
 -/

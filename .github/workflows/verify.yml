@@ -67,6 +67,12 @@ jobs:
           #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_of_first_interval_dominant_min
           #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_K2_uniform_alpha
           #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_K2_rank_reversal
+          #print axioms ConnectomeFKPP.ConnectomeGraph.triple_level_crossing_of_zeros_and_strictAnti_deriv
+          #print axioms ConnectomeFKPP.ConnectomeGraph.no_two_uniform_snapshots
+          #print axioms ConnectomeFKPP.ConnectomeGraph.snapshot_logitVel_strictAnti_of_uncoupling
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m3_uncoupling_forces_triple_crossing
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_two_block_equitable
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_K2
           EOF
 
   python-suite:

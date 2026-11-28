@@ -342,7 +342,7 @@ def verify_crlb_and_adni_regime():
         sd10_as = np.array([asymptotic_crlb_rho_m3(L10, rho10, alpha10, u0_10, [0.0, d, 2 * d], sigma=0.05, noisy_u0=True) for d in dt_dense])
 
         ax1.loglog(dt_dense, sd10_d / rho10, color="#1f4e79", lw=2.2, label="10-region Braak connectome (exact FIM)")
-        ax1.loglog(dt_dense, sd10_as / rho10, color="#1f4e79", lw=1.3, ls="--", label=r"Theorem 6.2 $O(\sigma / \Delta t^2)$ asymptote")
+        ax1.loglog(dt_dense, sd10_as / rho10, color="#1f4e79", lw=1.3, ls="--", label=r"Theorem 5.1 $O(\sigma / \Delta t^2)$ asymptote")
         ax1.loglog(dt_dense, sd68_d / rho68, color="#a64827", lw=2.2, label="68-region HCP Desikan–Killiany connectome (exact FIM)")
         ax1.axvspan(1.0, 2.0, color="#e8dfd1", alpha=0.65, label="Typical ADNI / BioFINDER-2 gap (1–2 yr)")
         ax1.axhline(1.0, color="#666666", lw=1.0, ls=":")
@@ -362,7 +362,7 @@ def verify_crlb_and_adni_regime():
         ax2.plot(s_dense, sd_s_noisy3 / rho68, color="#a64827", lw=2.2, label=rf"$T=3$ yr, all 3 scans noisy (min $s\approx {s_min3:.2f}$)")
         ax2.plot(s_dense, sd_s_fixed3 / rho68, color="#2e5a44", lw=1.9, ls="--", label=r"$T=3$ yr, noiseless baseline $u_0$")
         ax2.plot(s_dense, sd_s_noisy6 / rho68, color="#1f4e79", lw=2.2, label=r"$T=6$ yr, all 3 scans noisy")
-        ax2.axvline(0.5, color="#333333", lw=1.0, ls=":", label=r"Theorem 6.3 small-$T$ optimum ($s=0.50$)")
+        ax2.axvline(0.5, color="#333333", lw=1.0, ls=":", label=r"Theorem 5.2 small-$T$ optimum ($s=0.50$)")
         ax2.set_xlabel(r"Middle-scan placement $s = (t_2 - t_1) / (t_3 - t_1)$")
         ax2.set_ylabel(r"Single-subject $\mathrm{SD}_{\mathrm{CRLB}}(\hat{\rho}) / \rho$ ($N=68$)")
         ax2.set_title("B. Optimal Middle-Scan Placement")
@@ -463,6 +463,47 @@ def verify_large_rho_global():
     det_K = float(np.linalg.det(K_mat))
     assert det_K < -1e3, f"Expected strictly negative determinant in 3x3 Metzler example, got {det_K}"
     print(f"  PASS (5D): 3x3 time-varying symmetric Metzler obstruction on P_3 confirmed: det(K) = {det_K:.2e} < 0.")
+
+    # 5E: Exact quadratic level-curve factorization (SnapshotMonotonicity.lean) & asymmetric 2-block (star S_4) check
+    import sympy as sp
+    u0_s, a0_s, alphaB_s, k0_s, k1_s, c0_s, x1_s, x2_s = sp.symbols(
+        "u0 a0 alphaB k0 k1 c0 x1 x2", real=True
+    )
+    p0_s = u0_s * (1 - u0_s)
+    u1_s = u0_s - c0_s * p0_s
+    p1_s = u1_s * (1 - u1_s)
+    v1_s = alphaB_s - k1_s * (u1_s - u0_s) / p1_s
+    zddot_A = -k0_s / p0_s * (a0_s * (u0_s - u1_s) ** 2 + (a0_s - v1_s) * p1_s)
+    Q_poly = (
+        alphaB_s * c0_s**2 * u0_s**2
+        + c0_s * (alphaB_s * (2 - c0_s) - 2 * a0_s) * u0_s
+        + k1_s * c0_s
+        + (alphaB_s - a0_s) * (1 - c0_s)
+    )
+    assert sp.simplify(zddot_A - k0_s * Q_poly) == 0, "Quadratic level-curve identity failed!"
+    Q_diff = Q_poly.subs(u0_s, x2_s) - Q_poly.subs(u0_s, x1_s)
+    Q_fac = c0_s * (x2_s - x1_s) * (alphaB_s * (1 - c0_s * (1 - x1_s)) + alphaB_s * (1 + c0_s * x2_s) - 2 * a0_s)
+    assert sp.simplify(Q_diff - Q_fac) == 0, "levelQuadPoly_sub identity failed!"
+    # Also verify on asymmetric star S_4 (d_AB = 4, d_BA = 1) at large rho = 3.0 with negative leaf alpha_B = -2.0
+    dAB, dBA, rho_s4 = 4.0, 1.0, 3.0
+    aA_s4, aB_s4 = 6.0, -2.0
+    sol_s4 = solve_ivp(
+        lambda t, y: [
+            -rho_s4 * dAB * (y[0] - y[1]) + aA_s4 * y[0] * (1.0 - y[0]),
+            -rho_s4 * dBA * (y[1] - y[0]) + aB_s4 * y[1] * (1.0 - y[1]),
+        ],
+        (0.0, 0.8),
+        [0.82, 0.14],
+        method="DOP853",
+        t_eval=[0.0, 0.25, 0.8],
+        rtol=1e-13,
+        atol=1e-15,
+    )
+    Z_s4 = logit(sol_s4.y.T)
+    s12_s4 = (Z_s4[1] - Z_s4[0]) / 0.25
+    s23_s4 = (Z_s4[2] - Z_s4[1]) / 0.55
+    assert np.linalg.norm(s12_s4 - s23_s4) > 0.5, "Expected strict uncoupling gap on asymmetric star S_4"
+    print(f"  PASS (5E): Quadratic level-curve & difference factorizations exact in SymPy; star S_4 (dAB=4, dBA=1, rho={rho_s4}) slope gap = {np.linalg.norm(s12_s4 - s23_s4):.3f}.")
 
 
 if __name__ == "__main__":
