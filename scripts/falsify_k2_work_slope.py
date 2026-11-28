@@ -25,6 +25,8 @@ SLOPE_SEEDS = (LEVEL,
                LEVEL._replace(name="closest-relative", u0=(.05, .1175), tau=6.848279829811796),
                LEVEL._replace(name="near-fold", u0=(.1125, .18), tau=3.976073031840862))
 THRESHOLD_SEED = LEVEL._replace(name="interior-threshold", alpha1=(6., -.002501457725947521), tau=656.325)
+OPTIONAL_PROJECTIONS = ("relative_E1", "relative_E2", "G", "G2")
+VELOCITY_COMPONENTS = ("F1_u_0", "F1_u_1", "F2_v_0", "F2_v_1")
 
 
 def _laplace(x):
@@ -57,9 +59,12 @@ def _slope_metrics(case, alpha2, z, zv, gap):
     mean_f1 = averaged_field(r, a, spread, p, one_minus_twice_u, gap)
     mean_f2 = averaged_field(s, b, spread, p, one_minus_twice_u, gap)
     e1, e2 = _dot(mean_f1, gap), _dot(mean_f2, gap)
-    fbar1_norm = np.linalg.norm(mean_f1, axis=0)
-    relative_e1 = np.divide(e1, fbar1_norm * terms["gap"], out=np.full_like(e1, np.nan),
-                           where=(fbar1_norm > 1e-12) & (terms["gap"] > 1e-9))
+    field_norms = [np.linalg.norm(field, axis=0) for field in (mean_f1, mean_f2)]
+    relative_e1, relative_e2 = [
+        np.divide(e, norm * terms["gap"], out=np.full_like(e, np.nan),
+                  where=(norm > 1e-12) & (terms["gap"] > 1e-9))
+        for e, norm in zip((e1, e2), field_norms)
+    ]
     norm2_mean = (d2_u + d2_v) / 2
     with np.errstate(divide="ignore", invalid="ignore"):
         normalized = terms["Q_slope"] / norm2_mean
@@ -72,17 +77,22 @@ def _slope_metrics(case, alpha2, z, zv, gap):
             "relative_joint_defect": joint_relative, "relative_endpoint_imbalance": endpoint_imbalance,
             "mean_D_squared": norm2_mean,
             "relative_Q": relative_q,
-            "E1": e1, "E2": e2, "Fbar1_norm": fbar1_norm, "relative_E1": relative_e1,
+            "E1": e1, "E2": e2, "Fbar1_norm": field_norms[0], "Fbar2_norm": field_norms[1],
+            "relative_E1": relative_e1, "relative_E2": relative_e2,
+            "G": 1 - normalized - relative_e1**2, "G2": 1 - normalized - relative_e2**2,
+            **dict(zip(VELOCITY_COMPONENTS, (*f1_u, *f2_v))),
             "potential_split_defect": e2 - e1 - terms["Q"],
             "J_u_identity_defect": terms["Q_slope"] - d2_u - j_u,
             "J_v_identity_defect": terms["Q_slope"] - d2_v - j_v}
 
 
 def _event(case, measure, bracket):
-    # An unresolved optional angle must not affect the established Q-root criteria.
-    event = _level_event(case, lambda t: {k: v for k, v in measure(t).items() if k != "relative_E1"}, bracket)
-    angle = measure(event["tau"])["relative_E1"]
-    event["relative_E1"] = float(angle) if np.isfinite(angle) else None
+    # Optional angles and projection defects do not participate in the Q-root criteria.
+    event = _level_event(case, lambda t: {k: v for k, v in measure(t).items() if k not in OPTIONAL_PROJECTIONS}, bracket)
+    metrics = measure(event["tau"])
+    for key in OPTIONAL_PROJECTIONS:
+        value = metrics[key]
+        event[key] = float(value) if np.isfinite(value) else None
     return event
 
 
@@ -586,7 +596,8 @@ def _slope_line(anchor, offset, horizon, *, settings=SETTINGS[0], case_options=N
     return line
 
 
-def _verify_slope_bracket(anchor, offset, horizon, left, right, field, *, case_options=None, event_options=None):
+def _verify_slope_bracket(anchor, offset, horizon, left, right, field, *, case_options=None, event_options=None,
+                          moderate_motion=False):
     methods = []
     left_fraction, right_fraction = left["fraction"], right["fraction"]
     for settings in SETTINGS:
@@ -597,12 +608,16 @@ def _verify_slope_bracket(anchor, offset, horizon, left, right, field, *, case_o
             event = _anchored_upward(case, hint, horizon, settings, original=True, **(event_options or {}))
             if event is None or abs(event["tau"] - hint) > max(.10, .12 * hint):
                 raise ValueError("independent original trajectory lost the local upward branch")
+            if event[field] is None:
+                raise ValueError("requested equality is undefined at an unresolved gap or field scale")
+            if moderate_motion and not _moderate_motion(case, event)["qualified"]:
+                raise ValueError("independent bracket exits the moderate-motion sector")
             return event
 
         try:
             endpoints = [measure(left_fraction), measure(right_fraction)]
             values = [item[field] for item in endpoints]
-            if values[0] * values[1] >= 0.:
+            if values[0] * values[1] >= 0. or (field == "G" and min(map(abs, values)) <= 1e-10):
                 raise ValueError("independent original shots do not bracket the requested equality")
             fraction = brentq(lambda a: measure(a)[field], left_fraction, right_fraction, xtol=1e-8)
             methods.append({"method": settings.method, "bracket_values": values, "endpoints": endpoints,
@@ -624,9 +639,32 @@ def _conditional_score(objective, event):
         return -event["relative_larger_J"]
     if objective == "joint":
         return event["relative_joint_defect"]
+    if objective == "projection":
+        return event["G"]
     if _E1_sign(event):
         return event["relative_E1"] * (1. if objective == "E1-min" else -1.)
     return None
+
+
+def _moderate_motion(case, event):
+    rates = np.array([case.alpha1, event["alpha2"]])
+    smallest = np.min(np.abs(rates), axis=1)
+    largest = np.max(np.abs(rates), axis=1)
+    ratios = [float(hi / lo) if lo > 0. else None for lo, hi in zip(smallest, largest)]
+    speeds = np.array([event[key] for key in VELOCITY_COMPONENTS]).reshape(2, 2)
+    max_speed = np.max(np.abs(speeds), axis=1)
+    min_speed = np.min(np.abs(speeds), axis=1)
+    balanced = np.divide(min_speed, max_speed, out=np.zeros(2), where=max_speed > 0.)
+    same_sign = bool(np.all(np.prod(rates, axis=1) > 0.))
+    base_ratio = ratios[0] is not None and 1.5 <= ratios[0] <= 6.
+    moving = bool(np.all((balanced >= .05) & (max_speed >= 1e-4)))
+    ratio_loss = 1. if ratios[0] is None else max(0., np.log(1.5 / ratios[0]), np.log(ratios[0] / 6.))
+    motion_loss = np.sum(np.maximum(0., 1 - balanced / .05) + np.maximum(0., 1 - max_speed / 1e-4))
+    return {"qualified": same_sign and base_ratio and moving, "same_sign_rates": same_sign,
+            "base_ratio_qualified": base_ratio, "rate_ratios": ratios, "moving": moving,
+            "qualification_deficit": float(float(not same_sign) + ratio_loss + motion_loss),
+            "endpoint_physical_velocities": speeds.tolist(), "relative_min_endpoint_speeds": balanced.tolist(),
+            "max_endpoint_speeds": max_speed.tolist()}
 
 
 def _parse_conditional_anchor(raw):
@@ -728,10 +766,21 @@ def _conditional_population(args, emit, objective_name, index, round_index, seed
             return 3.
         if event is None:
             counts["no_resolved_upward_root"] += 1
-            return 2.
+            return 2.9 if args.conditional_moderate_motion else 2.
         counts["resolved_upward_roots"] += 1
         counts["J_u_nonnegative"] += event["J_u"] >= 0.
         counts["J_v_nonnegative"] += event["J_v"] >= 0.
+        if args.conditional_moderate_motion:
+            motion = _moderate_motion(case, event)
+            event["moderate_motion"] = motion
+            for key in ("same_sign_rates", "base_ratio_qualified", "moving", "qualified"):
+                counts["motion_" + key] += motion[key]
+            if not motion["qualified"]:
+                deficit = motion["qualification_deficit"]
+                return 2. + .8 * deficit / (1 + deficit)
+            counts["motion_E1_nonpositive"] += event["E1"] <= 0.
+            counts["motion_J_u_nonnegative"] += event["J_u"] >= 0.
+            counts["motion_J_v_nonnegative"] += event["J_v"] >= 0.
         sign = _E1_sign(event)
         e1_counts["negative" if sign < 0 else "positive" if sign > 0 else "unresolved"] += 1
         score = _conditional_score(objective_name, event)
@@ -743,6 +792,13 @@ def _conditional_population(args, emit, objective_name, index, round_index, seed
             key = (anchor.name, field)
             if event[field] >= 0 and key not in sign_challenges:
                 sign_challenges[key] = result
+        if objective_name == "projection":
+            counts["projection_nonpositive"] += score <= 0.
+            key = (anchor.name, "G")
+            if score <= 0. and key not in sign_challenges:
+                sign_challenges[key] = result
+        if args.conditional_moderate_motion and objective_name == "E1-min" and event["E1"] <= 0.:
+            sign_challenges.setdefault((anchor.name, "E1"), result)
         return score
 
     differential_evolution(objective, [(0., float(len(seeds) - 1))] + [(-radius, radius)] * 6,
@@ -766,16 +822,19 @@ def _conditional_population(args, emit, objective_name, index, round_index, seed
     seen = set()
     connected_count = 0
     winners = []
-    positive_keys = [(entry[1].name, tuple(entry[2])) for entry in sign_challenges.values()]
+    challenge_keys = {(entry[1].name, tuple(entry[2])) for entry in sign_challenges.values()}
     for score, anchor, offset, event in finalists:
         key = anchor.name, tuple(offset)
         if key in seen:
             continue
-        if connected_count >= max(1, args.replay) and key not in positive_keys and key[1] != (0.,) * 6:
+        if connected_count >= max(1, args.replay) and key not in challenge_keys and key[1] != (0.,) * 6:
             continue
         seen.add(key)
         line = _slope_line(anchor, offset, args.horizon, settings=settings, case_options=case_options,
                            event_options=event_options)
+        if args.conditional_moderate_motion:
+            for row in line:
+                row["moderate_motion"] = _moderate_motion(AttackCase(**row["case"]), row)
         connected = bool(line and line[-1]["fraction"] == 1.
                          and abs(line[-1]["tau"] - event["tau"]) < 2e-5)
         report = {"stage": "conditional-line", "family": args.conditional_family,
@@ -783,10 +842,16 @@ def _conditional_population(args, emit, objective_name, index, round_index, seed
                   "offset": offset.tolist(), "score": score, "connected": connected,
                   "candidate": event, "line": line}
         if connected:
-            endpoint_replays = _replay(AttackCase(**event["case"]), line[-1])
+            candidate_case = AttackCase(**event["case"])
+            endpoint_replays = _replay(candidate_case, line[-1])
             report["endpoint_replays"] = endpoint_replays
+            if args.conditional_moderate_motion:
+                for replay in endpoint_replays:
+                    if replay.get("resolved"):
+                        replay["moderate_motion"] = _moderate_motion(candidate_case, replay)
             report["endpoint_replays_qualified"] = all(item.get("resolved") and item["direction"] == "up"
                 and _in_requested_regime(item, args.require_interior_same_sign, args.require_aligned)
+                and (not args.conditional_moderate_motion or item["moderate_motion"]["qualified"])
                 and item["mean_D_squared"] > event_options["min_D_squared"] for item in endpoint_replays)
             if report["endpoint_replays_qualified"]:
                 scores = [_conditional_score(objective_name, item) for item in endpoint_replays]
@@ -802,15 +867,27 @@ def _conditional_population(args, emit, objective_name, index, round_index, seed
                     winners.append((max(scores), event))
             reports = []
             fields = ("J_u", "J_v", "E1") if objective_name.startswith("E1-") else ("J_u", "J_v")
+            if objective_name == "projection":
+                fields += ("G",)
             for field in fields:
                 for left, right in zip(line, line[1:]):
+                    if args.conditional_moderate_motion and not all(
+                            row["moderate_motion"]["qualified"] for row in (left, right)):
+                        continue
                     if field == "E1" and (not _E1_sign(left) or not _E1_sign(right)):
+                        continue
+                    if field == "G" and (left[field] is None or right[field] is None
+                                         or min(abs(left[field]), abs(right[field])) <= 1e-10):
                         continue
                     if left[field] * right[field] < 0.:
                         replays = _verify_slope_bracket(anchor, offset, args.horizon, left, right, field,
-                                                       case_options=case_options, event_options=event_options)
+                                                       case_options=case_options, event_options=event_options,
+                                                       moderate_motion=args.conditional_moderate_motion)
                         verified = (all("error" not in replay for replay in replays) and
                                     replays[0]["bracket_values"][0] * replays[1]["bracket_values"][0] > 0.)
+                        if verified and field == "G":
+                            verified = (abs(replays[0]["fraction"] - replays[1]["fraction"]) <= 1e-5
+                                        and all(abs(replay["event"]["G"]) <= 1e-7 for replay in replays))
                         reports.append({"field": field, "fraction_bracket": [left["fraction"], right["fraction"]],
                                         "verified": verified, "original_replays": replays})
             report["sign_brackets"] = reports
@@ -858,8 +935,11 @@ def main():
                         help="repeatable level-return case with an elapsed-time hint for an upward root")
     parser.add_argument("--conditional-rounds", type=int, default=1,
                         help="DE rounds per objective, recentering on independently replayed, connected winners")
-    parser.add_argument("--conditional-objectives", nargs="+", choices=("one-sided", "joint", "E1-min", "E1-max"),
-                        help="choose the objectives for --conditional; defaults to one-sided and joint")
+    parser.add_argument("--conditional-moderate-motion", action="store_true",
+                        help="score same-sign rates, base |fast/slow| in [1.5,6], and both moving endpoint nodes")
+    parser.add_argument("--conditional-objectives", nargs="+",
+                        choices=("one-sided", "joint", "E1-min", "E1-max", "projection"),
+                        help="choose objectives for --conditional; projection minimizes G; default: one-sided and joint")
     parser.add_argument("--conditional-seed-only", action="store_true", help="refit and replay seeds without running DE")
     parser.add_argument("--threshold-bracket", nargs=2, type=float, default=(312.65, 1000.),
                         metavar=("LOW", "HIGH"), help="elapsed bounds for locating the interior-threshold seed root")
@@ -896,8 +976,8 @@ def main():
         _conditional_campaign(args, emit)
         return
 
-    if args.conditional_anchor or args.conditional_rounds != 1:
-        parser.error("--conditional-anchor and --conditional-rounds require a conditional search")
+    if args.conditional_anchor or args.conditional_rounds != 1 or args.conditional_moderate_motion:
+        parser.error("--conditional-anchor, --conditional-rounds and --conditional-moderate-motion require a conditional search")
 
     if args.regime_input:
         if not (args.samples >= 12 and .002 <= args.horizon <= 1000 and args.de_generations >= 0
