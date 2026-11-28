@@ -19,6 +19,10 @@ SETTINGS = (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15,
 C7B = AttackCase("C7b", .17547888270240236, .610846949612748, (-.8200660799064746, .22245347319900513),
                  (.4118196202660086, .8596866209374964), 24.)
 C8 = AttackCase("C8", 7., 7.1, (1.8526402117024945, -3.8526402117024945), (.22, .65), 24.)
+LEVEL = AttackCase("level-return", .0025, .0077, (6., .32), (.05, .18), 11.947607909568582)
+SLOPE_SEEDS = (LEVEL,
+               LEVEL._replace(name="closest-relative", u0=(.05, .1175), tau=6.848279829811796),
+               LEVEL._replace(name="near-fold", u0=(.1125, .18), tau=3.976073031840862))
 
 
 def _laplace(x):
@@ -399,12 +403,184 @@ def _regime_campaign(args, emit):
           "max_upward_relative_J": max((item[0] for item in returns), default=None)})
 
 
+def _slope_candidate(anchor, offset):
+    r = anchor.rho1 * np.exp(.62 * offset[0])
+    gap = (anchor.rho2 - anchor.rho1) * np.exp(.70 * offset[1])
+    alpha = np.array(anchor.alpha1) + np.array([1.15, .16]) * offset[2:4]
+    start = sigmoid(logit(anchor.u0) + np.array([.65, .72]) * offset[4:])
+    return anchor._replace(name=f"slope-{anchor.name}", rho1=float(r), rho2=float(r + gap),
+                           alpha1=tuple(map(float, alpha)), u0=tuple(map(float, start)))
+
+
+def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=False):
+    first, shot, speed, heterogeneity = shoot(case, settings, False)
+    if min(speed, heterogeneity) <= 1e-6:
+        return None
+    lower, upper = max(.001, .48 * hint), min(horizon, 1.85 * hint + .1)
+    if not lower < hint < upper:
+        return None
+    if original:
+        start = logit(case.u0)
+        u = solve_flow(case.rho1, case.alpha1, start, 1 + upper, settings, dense_output=True)
+        v = solve_flow(case.rho2, shot.alpha, start, 1 + upper, settings, dense_output=True)
+
+        def measure(t):
+            z, zv = u.at(1 + t), v.at(1 + t)
+            return _slope_metrics(case, shot.alpha, z, zv, sigmoid_difference(zv, z))
+
+        mismatch = float(np.max(np.abs(v.at(1.) - u.at(1.))))
+    else:
+        pair = solve_pair_tail(case.rho1, case.alpha1, case.rho2, shot.alpha, first.z, upper, settings,
+                               dense_output=True)
+
+        def measure(t):
+            return _slope_metrics(case, shot.alpha, *paired_sample(pair, t))
+
+        mismatch = float(np.max(np.abs(shot.residual)))
+
+    grid = np.unique(np.r_[np.linspace(lower, upper, 35), hint])
+    values = measure(grid)
+    turns = [brentq(lambda t: float(measure(t)["Q_slope"]), *edge, xtol=5e-12)
+             for edge in _sign_brackets(grid, values["Q_slope"], Q_SLOPE_FLOOR / 10)]
+    grid = np.unique(np.r_[grid, turns])
+    values = measure(grid)["Q"]
+    roots = [_event(case, measure, edge) for edge in _sign_brackets(grid, values, Q_FLOOR)
+             if float(measure(edge[0])["Q"]) < 0 < float(measure(edge[1])["Q"])]
+    resolved = [event for event in roots if event["resolved"] and event["direction"] == "up"]
+    if not resolved:
+        return None
+    event = min(resolved, key=lambda item: abs(item["tau"] - hint))
+    return {**event, "case": case._asdict(), "alpha2": shot.alpha.tolist(), "initial_speed": speed,
+            "scan2_logit_mismatch": mismatch, "method": settings.method, "original": original}
+
+
+def _slope_line(anchor, offset, horizon):
+    """Retain the same locally resolved upward event along a parameter segment."""
+    initial = _anchored_upward(anchor, anchor.tau, horizon)
+    if initial is None:
+        return []
+    line = [{"fraction": 0., **initial}]
+    fraction, step = 0., .2
+    while fraction < 1.:
+        candidate_fraction = min(1., fraction + step)
+        case = _slope_candidate(anchor, candidate_fraction * offset)
+        hint = line[-1]["tau"]
+        try:
+            event = _anchored_upward(case, hint, horizon)
+        except NUMERICAL_FAILURES:
+            event = None
+        if event is None or abs(event["tau"] - hint) > max(.18, .18 * hint):
+            step /= 2
+            if step < .00625:
+                break
+            continue
+        fraction = candidate_fraction
+        line.append({"fraction": fraction, **event})
+        step = min(.2, 1.5 * step)
+    return line
+
+
+def _verify_slope_bracket(anchor, offset, horizon, left, right, field):
+    methods = []
+    left_fraction, right_fraction = left["fraction"], right["fraction"]
+    for settings in SETTINGS:
+        def measure(fraction):
+            weight = (fraction - left_fraction) / (right_fraction - left_fraction)
+            hint = (1 - weight) * left["tau"] + weight * right["tau"]
+            case = _slope_candidate(anchor, fraction * offset)
+            event = _anchored_upward(case, hint, horizon, settings, original=True)
+            if event is None or abs(event["tau"] - hint) > max(.10, .12 * hint):
+                raise ValueError("independent original trajectory lost the local upward branch")
+            return event
+
+        try:
+            endpoints = [measure(left_fraction), measure(right_fraction)]
+            values = [item[field] for item in endpoints]
+            if values[0] * values[1] >= 0.:
+                raise ValueError("independent original shots do not bracket the slope equality")
+            fraction = brentq(lambda a: measure(a)[field], left_fraction, right_fraction, xtol=1e-8)
+            methods.append({"method": settings.method, "bracket_values": values, "endpoints": endpoints,
+                            "fraction": fraction, "event": measure(fraction)})
+        except NUMERICAL_FAILURES as error:
+            methods.append({"method": settings.method, "error": str(error)})
+    return methods
+
+
+def _conditional_campaign(args, emit):
+    for index, objective_name in enumerate(("one-sided", "joint")):
+        rng = np.random.default_rng(args.seed + index)
+        population = rng.uniform(-1, 1, size=(args.de_popsize * 7, 7))
+        population[:, 0] = rng.integers(len(SLOPE_SEEDS), size=len(population))
+        population[:len(SLOPE_SEEDS), 0] = np.arange(len(SLOPE_SEEDS))
+        population[:len(SLOPE_SEEDS), 1:] = 0.
+        candidates, counts = [], Counter()
+        sign_challenges = {}
+
+        def objective(point):
+            anchor = SLOPE_SEEDS[int(np.clip(np.rint(point[0]), 0, len(SLOPE_SEEDS) - 1))]
+            offset = np.array(point[1:])
+            counts["evaluated"] += 1
+            case = _slope_candidate(anchor, offset)
+            try:
+                event = _anchored_upward(case, anchor.tau, args.horizon)
+            except NUMERICAL_FAILURES:
+                counts["failed_fit_or_solver"] += 1
+                return 3.
+            if event is None:
+                counts["no_resolved_upward_root"] += 1
+                return 2.
+            counts["resolved_upward_roots"] += 1
+            counts["J_u_nonnegative"] += event["J_u"] >= 0.
+            counts["J_v_nonnegative"] += event["J_v"] >= 0.
+            score = -event["relative_larger_J"] if objective_name == "one-sided" else event["relative_joint_defect"]
+            result = (score, anchor, offset, event)
+            candidates.append(result)
+            for field in ("J_u", "J_v"):
+                key = (anchor.name, field)
+                if event[field] >= 0 and key not in sign_challenges:
+                    sign_challenges[key] = result
+            return score
+
+        differential_evolution(objective, [(0., 2.)] + [(-1., 1.)] * 6,
+                               maxiter=args.de_generations, init=population, seed=args.seed + index,
+                               polish=False, workers=1)
+        ranked = sorted(candidates, key=lambda item: item[0])
+        emit({"stage": "conditional-summary", "objective": objective_name, "counts": dict(counts),
+              "best_untraced": ranked[0][3] if ranked else None})
+        finalists = list(sign_challenges.values())
+        finalists.extend(ranked[:max(1, args.replay)])
+        seen = set()
+        for score, anchor, offset, event in finalists:
+            key = anchor.name, tuple(offset)
+            if key in seen:
+                continue
+            seen.add(key)
+            line = _slope_line(anchor, offset, args.horizon)
+            connected = bool(line and line[-1]["fraction"] == 1.
+                             and abs(line[-1]["tau"] - event["tau"]) < 2e-5)
+            report = {"stage": "conditional-line", "objective": objective_name, "anchor": anchor._asdict(),
+                      "offset": offset.tolist(), "score": score, "connected": connected,
+                      "candidate": event, "line": line}
+            if connected:
+                report["endpoint_replays"] = _replay(AttackCase(**event["case"]), line[-1])
+                reports = []
+                for field in ("J_u", "J_v"):
+                    for left, right in zip(line, line[1:]):
+                        if left[field] * right[field] < 0.:
+                            reports.append({"field": field, "fraction_bracket": [left["fraction"], right["fraction"]],
+                                            "original_replays": _verify_slope_bracket(anchor, offset, args.horizon,
+                                                                                       left, right, field)})
+                report["sign_brackets"] = reports
+            emit(report)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--stored", help="work/continuation-round1.jsonl or compatible continuation artifact")
     modes.add_argument("--broad", action="store_true", help="independent C7b, C8 and mixed-rank families")
     modes.add_argument("--regime-input", help="stored Regime A matched-design JSONL")
+    modes.add_argument("--conditional", action="store_true", help="optimize only resolved upward Q=0 branches")
     modes.add_argument("--case", help="refit the original IVPs at the selected case time, or use --bracket for a Q root")
     parser.add_argument("--bracket", nargs=2, type=float, metavar=("LOW", "HIGH"), help="elapsed Q-root bracket for --case")
     parser.add_argument("--count", type=int, default=60, help="new seeds per broad family")
@@ -421,6 +597,12 @@ def main():
 
     def emit(row):
         print(json.dumps(row, allow_nan=False), flush=True)
+
+    if args.conditional:
+        if not (12 < args.horizon <= 1000 and args.de_generations >= 1 and args.de_popsize >= 2 and args.replay >= 0):
+            parser.error("conditional search needs horizon >12, at least one generation, and population multiplier >=2")
+        _conditional_campaign(args, emit)
+        return
 
     if args.regime_input:
         if not (args.samples >= 12 and .002 <= args.horizon <= 1000 and args.de_generations >= 0

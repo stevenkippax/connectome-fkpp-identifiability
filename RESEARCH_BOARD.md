@@ -571,3 +571,17 @@ python scripts/falsify_k2_secant_operator.py --case '{"name":"high","rho1":2,"rh
 python scripts/falsify_k2_chord_switch.py
 python scripts/falsify_k2_predecessor.py --only backward-0003 --random-count 4 --continue-count 2
 ```
+
+### 2026-11-28 — Mixed-growth work and the backward C0 campaign
+
+For strict same-sign $\delta$ with mixed local growth and stable interior equilibria on both paths, the 244-design collection contained 86 eligible fitted pairs. No sampled post-scan $Q$ was negative. Three differential-evolution populations attempted 588 additional points in this sector, of which 373 passed the filters. None produced a resolved negative $Q$. Thus these particular searches contributed no upward level returns at which to measure $J_u,J_v$. Their scope is narrower than the original signed-work counterexample with two positive growth rates.
+
+The smallest optimizer value of $Q/(\|\overline D\|\,\|v-u\|)$ was $+0.52247333837$, with $Q=+0.00290246988924$. Its parameters were $(\rho_1,\rho_2)=(0.10718455326763413,0.2833246558895723)$, $\alpha_1=(-1.8018358907910426,0.1453858883752644)$, $\alpha_2=(-2.168553069422844,0.4637775821193819)$, $u(0)=(0.5007959274028416,0.6818614780571374)$ and $\tau=26.932619445186663$.
+
+The backward C0 campaign performed 416 shooting and continuation evaluations. Of 414 accepted evaluations, 183 had a resolved earlier single-coordinate crossing. Opposite signs of the other discrepancy occurred on different charts. The four attempted connections did not preserve a single crossing branch between opposite signs. The smallest normalized other-coordinate defect was 0.222157914. Each proposed initial state from the four finalists was refitted forward to scan 2 and checked in both original IVPs. None gave a third match.
+
+```sh
+python scripts/falsify_k2_regime_a.py --count 192 --seed 20261129 --samples 224 --horizon 36 --c7b-neighborhood > /tmp/k2-regime-a.jsonl
+python scripts/falsify_k2_work_slope.py --regime-input /tmp/k2-regime-a.jsonl --horizon 36 --samples 144 --de-generations 6 --de-seeds 3 --de-popsize 4
+python scripts/falsify_k2_predecessor.py --seed 20261130 --random-count 220 --horizon 22 --samples 110 --continue-count 5 --connect-count 4
+```
