@@ -307,3 +307,25 @@ In the 36-case search to elapsed time 24, 33 cases gave accepted scan-2 shots wi
 python scripts/falsify_k2_async_intersections.py --seed 20261128 --samples 144 --horizon 24 --random-count 9 --method both
 python scripts/falsify_k2_degree.py --random-slices 60 --edge-samples 8 --refine-levels 2
 ```
+
+### 2026-11-28 — Following the upward crossing and testing fixed-scan projections
+
+On the `level-return` family, 253 one-parameter shooting studies produced 185 resolved upward potential crossings. All had negative transverse displacement $W=\det(\overline D,v-u)/\|\overline D\|$. The closest observed approach had $\alpha_{1,0}=5.25$ (all other inputs as in `level-return`), $\tau=22.28916622306$ and $Q'=+2.6450\,10^{-11}$. Independent DOP853 and Radau runs from the original initial state gave $W=-6.687456497326\,10^{-6}$ and $-6.687456497281\,10^{-6}$. A separate fold at $u_0(0)\approx0.112723554035$, $\tau\approx3.876648751869$ had $Q=Q'=0$ numerically and retained an occupancy gap of 0.00126309. Five nearly saturated upward events were excluded from the signed count. These continuations leave C0 open.
+
+A direct search for self-intersections of $\gamma(\rho)=z_{\rho,\alpha(\rho)}(1+\tau)$ covered 148 fixed pairs of scan states, 5,599 accepted scan-2 shots and 1,184 sampled prediction curves. No disjoint chords crossed in the sampled curves. **FALSIFIED** for the stronger proposal that some fixed linear projection of terminal logits orders the whole curve, even when its direction may depend on the two snapshots and $\tau$.
+
+For that witness fix $u(0)=(0.94,0.05)$, $u(1)=(0.033,0.16)$ and $\tau=50$. All growth rates below come from refitting these same two observations. For each pair take the secant $\gamma(\rho_2)-\gamma(\rho_1)$.
+
+| $(\rho_1,\rho_2)$ | $\alpha(\rho_1)$ | $\alpha(\rho_2)$ | Secant from the original initial states | Angle |
+| --- | --- | --- | --- | ---: |
+| $(0.48,0.55)$ | $(-5.533457478,0.004242692)$ | $(-5.531062423,-0.052041644)$ | $(-5.4840790963,-5.6283663104)$ | −134.256096785° |
+| $(0.10,0.12)$ | $(-5.906971433,0.804165521)$ | $(-5.869864744,0.728816952)$ | $(+0.1441679992,-0.3226581292)$ | −65.924264754° |
+| $(10.5,12)$ | $(-42.198898322,9.475036663)$ | $(-48.107119286,10.959415857)$ | $(+0.0996909654,+0.1062581857)$ | +46.826404971° |
+
+The minimum arc containing all three secant directions was 181.082501756004° with DOP853 (`1e-12/1e-14`) and 181.082501755999° with Radau (`1e-13/1e-15`). A monotone linear projection would put all three in one closed semicircle. This rules out a linear ordering in logit coordinates for these data. An injective plane curve can have these three directions.
+
+```sh
+python scripts/falsify_k2_level_continuation.py --steps 16 --horizon 24 --samples 192
+python scripts/falsify_k2_scan_curve.py --count 145 --rho-count 42 --rho-max 18 --taus .05 .2 .6 1 2 4 8 16
+python scripts/falsify_k2_scan_curve.py --projection-witness
+```

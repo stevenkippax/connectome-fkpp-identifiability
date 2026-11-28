@@ -252,6 +252,64 @@ def trace(scans, rhos, times):
     return row
 
 
+def projection_witness(settings):
+    """Three signed secants that cannot all fit in a closed logit half-plane."""
+    scans = Scans("projection", (0.94, 0.05), (0.033, 0.16))
+    pairs = ((0.48, 0.55), (0.1, 0.12), (10.5, 12.0))
+    tau = 50.0
+    z0, z1 = logit(scans.start), logit(scans.target)
+    items = []
+    # A continuation through intermediate shots supplies well-scaled starting
+    # estimates even when the bounded high-diffusion shot is near -50.
+    grid = sorted(set([v for pair in pairs for v in pair] + list(np.geomspace(0.001, 12.0, 45))))
+    alpha = z1 - z0
+    derivative = np.zeros(2)
+    last = 0.0
+    endpoints = {}
+    required = set(r for pair in pairs for r in pair)
+    for rho in grid:
+        alpha, derivative = fit_scout(scans, rho, alpha + (rho - last) * derivative)
+        last = rho
+        if rho in required:
+            fit = shoot_alpha(rho, z0, z1, alpha, settings)
+            predicted = solve_flow(rho, fit.alpha, z1, tau, settings).z
+            original = solve_flow(rho, fit.alpha, z0, 1 + tau, settings).z
+            endpoints[rho] = dict(
+                alpha=fit.alpha,
+                logit=predicted,
+                unreset=original,
+                scan2_max_defect=np.max(abs(fit.residual)),
+            )
+    vectors = []
+    for low, high in pairs:
+        left, right = endpoints[low], endpoints[high]
+        change = right["logit"] - left["logit"]
+        direct = right["unreset"] - left["unreset"]
+        vectors.append(direct / np.linalg.norm(direct))
+        items.append(
+            dict(
+                rhos=[low, high],
+                left=left,
+                right=right,
+                logit_secant=change,
+                original_secant=direct,
+                angle_deg=np.rad2deg(np.arctan2(direct[1], direct[0])),
+            )
+        )
+    gaps = np.diff(
+        np.r_[np.sort([s["angle_deg"] for s in items]), min(s["angle_deg"] for s in items) + 360]
+    )
+    return dict(
+        start=scans.start,
+        target=scans.target,
+        tau=tau,
+        method=settings.method,
+        secants=items,
+        covering_arc_deg=360 - np.max(gaps),
+        cyclic_determinants=[determinant(vectors[i], vectors[(i + 1) % 3]) for i in range(3)],
+    )
+
+
 def cases(seed, count):
     yield Scans("track-a-skew", (0.2, 0.6), (0.7, 0.5))
     yield Scans("signed-level", (0.05, 0.18), (0.9547281611610599, 0.23291235253852664))
@@ -276,7 +334,17 @@ def main():
         "--taus", type=float, nargs="+", default=[0.07, 0.25, 1.0, 2.0, 4.0, 8.0, 16.0]
     )
     parser.add_argument("--only", action="append", default=[])
+    parser.add_argument(
+        "--projection-witness", action="store_true", help="independently replay three named secants"
+    )
     args = parser.parse_args()
+    if args.projection_witness:
+        for settings in (
+            SolverSettings(1e-12, 1e-14, "DOP853"),
+            SolverSettings(1e-13, 1e-15, "Radau"),
+        ):
+            emit(projection_witness(settings))
+        return
     if (
         args.rho_count < 4
         or not 0.001 < args.rho_max <= 1000
