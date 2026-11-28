@@ -285,7 +285,7 @@ def campaign(seed, count, horizon, samples, verify, aligned_only, plunge=False):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--count",type=int,default=96)
+    parser.add_argument("--count",type=int,help="number of designs (default 96, or 1 in plunge mode)")
     parser.add_argument("--seed",type=int,default=20261130)
     parser.add_argument("--horizon",type=float,default=1000.)
     parser.add_argument("--samples",type=int,default=144)
@@ -293,10 +293,11 @@ def main():
     parser.add_argument("--require-aligned",action="store_true",help="rank and replay only the aligned subset")
     parser.add_argument("--prover-plunge",action="store_true",help="start with Antigravity's plunge seed")
     args=parser.parse_args()
-    if not (0<=args.count<=4096 and args.samples>=24 and args.verify>=0 and .001<=args.horizon<=1000):
+    count = args.count if args.count is not None else (1 if args.prover_plunge else 96)
+    if not (0<=count<=4096 and args.samples>=24 and args.verify>=0 and .001<=args.horizon<=1000):
         parser.error("invalid count, sample size, replay budget or horizon")
     try:
-        campaign(args.seed,args.count,args.horizon,args.samples,args.verify,args.require_aligned,args.prover_plunge)
+        campaign(args.seed,count,args.horizon,args.samples,args.verify,args.require_aligned,args.prover_plunge)
     except ValueError as error:
         parser.error(str(error))
 

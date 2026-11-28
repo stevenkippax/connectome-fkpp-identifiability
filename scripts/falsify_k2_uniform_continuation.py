@@ -153,10 +153,24 @@ def _taylor_inverse(point, digits, *, joint=False):
         fixed_b = mp.mpf(str(point["b"]))
         goal = mp.power(10, -digits)
 
+        def flow_cache(rho):
+            cache = {}
+
+            def endpoint(A, b):
+                key = A, b
+                if key not in cache:
+                    alpha = A+b, A-b
+                    scan2 = taylor_flow(x, rho, alpha, 1)
+                    cache[key] = scan2, taylor_flow(scan2, rho, alpha, tau)
+                return cache[key]
+
+            return endpoint
+
+        base, shot = flow_cache(r), flow_cache(s)
+
         def measurements(A, b, A2, b2):
-            a, second = (A+b, A-b), (A2+b2, A2-b2)
-            u1, v1 = taylor_flow(x, r, a, 1), taylor_flow(x, s, second, 1)
-            u3, v3 = taylor_flow(u1, r, a, tau), taylor_flow(v1, s, second, tau)
+            u1, u3 = base(A, b)
+            v1, v3 = shot(A2, b2)
             deltas = tuple(v-u for u, v in zip(u3, v3))
             logits = tuple(mp.log1p(d/u)-mp.log1p(-d/(1-u)) for u, d in zip(u3, deltas))
             return (*tuple(v-u for u, v in zip(u1, v1)), (logits[0]-logits[1])/2,
@@ -164,26 +178,107 @@ def _taylor_inverse(point, digits, *, joint=False):
 
         guess = tuple(mp.mpf(str(point[key])) for key in ("A", "b", "A2", "b2"))
         if joint:
-            exact = tuple(mp.findroot(measurements, guess, tol=goal**2, maxsteps=12))
+            exact = tuple(mp.findroot(measurements, guess, tol=goal, maxsteps=12, verify=False))
         else:
             def equations(A, A2, b2):
                 return measurements(A, fixed_b, A2, b2)[:3]
 
-            A, A2, b2 = mp.findroot(equations, (guess[0], guess[2], guess[3]), tol=goal**2, maxsteps=12)
+            A, A2, b2 = mp.findroot(equations, (guess[0], guess[2], guess[3]), tol=goal, maxsteps=12, verify=False)
             exact = (A, fixed_b, A2, b2)
         residual = measurements(*exact)
         if max(map(abs, residual if joint else residual[:3])) > goal:
             raise NumericalError("independent physical Taylor equations did not converge")
-        A, b = exact[:2]
+        A, b, A2, b2 = exact
         p0, p1 = (value*(1-value) for value in x)
         spread = x[0]-x[1]
         stationary_mean = r*spread*(1/p0-1/p1)/2
+        stationary_contrast = r*spread*(1/p0+1/p1)/2
         speed = mp.hypot((A+b)*p0-r*spread, (A-b)*p1+r*spread)
+        u1, u3 = base(A, b)
+        v1, v3 = shot(A2, b2)
+        growth_margin = 50-max(abs(A+b), abs(A-b), abs(A2+b2), abs(A2-b2))
+        wall_margin = min(min(t, 1-t) for node in (u1, v1, u3, v3) for t in node)
         return {"digits": digits, "joint": joint, "A": mp.nstr(exact[0], digits), "b": mp.nstr(exact[1], digits),
                 "A2": mp.nstr(exact[2], digits), "b2": mp.nstr(exact[3], digits),
                 "initial_speed": mp.nstr(speed, digits), "A_offset": mp.nstr(A-stationary_mean, digits),
+                "b_offset": mp.nstr(b-stationary_contrast, digits), "growth_margin": mp.nstr(growth_margin, digits),
+                "scan_wall_distance": mp.nstr(wall_margin, digits),
                 "scan2_residual": [mp.nstr(value, digits) for value in residual[:2]],
+                "scan3_physical_gap": [mp.nstr(v-u, digits) for u, v in zip(u3, v3)],
                 "contrast_gap": mp.nstr(residual[2], digits), "mean_gap": mp.nstr(residual[3], digits)}
+
+
+def taylor_path(anchor, targets, digits, check_digits, step, emit):
+    from decimal import Decimal, localcontext
+
+    with localcontext() as ctx:
+        ctx.prec = max(digits, check_digits)+12
+        number = lambda x: Decimal(str(x))
+
+        def qualify(point, predicted, radius):
+            if (number(point["growth_margin"]) < 0 or number(point["initial_speed"]) <= number("1e-6")
+                    or abs(number(point["b_offset"])) <= number("1e-6")
+                    or number(point["scan_wall_distance"]) <= 0 or
+                    abs(number(point["A"])-number(predicted["A"])) > radius):
+                raise NumericalError("Taylor root left the trust radius or admissible growth/speed box")
+            return point
+
+        first = qualify(_taylor_inverse(anchor, digits), anchor, number(".01"))
+        emit({"kind": "taylor_fixed_b", "requested": True, **first})
+        current = closest = last_signed = first
+        previous = None
+        bracket = None
+        status = "target"
+        floor = number(10)**(-digits+5)
+        try:
+            for target in targets:
+                target = number(target)
+                if target <= number(current["b"]):
+                    raise ValueError("Taylor-only b targets must increase beyond the anchor")
+                while number(current["b"]) < target:
+                    old_b = number(current["b"])
+                    next_b = min(target, old_b+number(step))
+                    change = next_b-old_b
+                    guess = {"b": next_b}
+                    for key, late_slope in (("A", "-1"), ("A2", "-1.014"), ("b2", "1.014")):
+                        slope = (number(current[key])-number(previous[key]))/(old_b-number(previous["b"])) if previous else number(late_slope)
+                        guess[key] = number(current[key])+change*slope
+                    solved = qualify(_taylor_inverse(guess, digits), guess, max(number(".02"), change/3))
+                    previous, current = current, solved
+                    emit({"kind": "taylor_fixed_b", "requested": next_b == target, **current})
+                    mean = number(current["mean_gap"])
+                    if abs(mean) < abs(number(closest["mean_gap"])):
+                        closest = current
+                    if abs(mean) > floor:
+                        last_mean = number(last_signed["mean_gap"])
+                        if abs(last_mean) > floor and mean*last_mean < 0:
+                            bracket = last_signed, current
+                            status = "mean_sign_bracket"
+                            break
+                        last_signed = current
+                if bracket:
+                    break
+        except (NumericalError, ArithmeticError, ValueError) as exc:
+            emit({"kind": "taylor_path_stop", "reason": str(exc), "last": current})
+            status = "root_or_box_guard"
+        result = {"kind": "taylor_path_summary", "status": status, "last": current, "closest": closest,
+                  "bracket": bracket}
+        if check_digits and bracket:
+            check = [qualify(_taylor_inverse(end, check_digits), end, number(".001")) for end in bracket]
+            resolved = all(number(old["mean_gap"])*number(new["mean_gap"]) > 0 for old, new in zip(bracket, check))
+            result.update(bracket=bracket, bracket_refinement=check, bracket_verified=resolved)
+            if resolved:
+                initial = {key: (number(check[0][key])+number(check[1][key]))/2 for key in ("A", "b", "A2", "b2")}
+                try:
+                    joint = qualify(_taylor_inverse(initial, check_digits, joint=True), initial, number(".5"))
+                    result.update(joint=joint, joint_in_bracket=number(check[0]["b"]) < number(joint["b"]) < number(check[1]["b"]))
+                except (NumericalError, ArithmeticError, ValueError) as exc:
+                    result["joint_error"] = str(exc)
+        elif check_digits:
+            check = qualify(_taylor_inverse(closest, check_digits), closest, number(".001"))
+            result.update(closest_refinement=check,
+                          closest_sign_agreement=number(check["mean_gap"])*number(closest["mean_gap"]) > 0)
+        emit(result)
 
 
 def _inverse_lead(left, right, safety, taylor_digits, stationarity_only):
@@ -433,6 +528,13 @@ def main():
                         help="scan one fixed (A, c) window for terminal contrast roots")
     parser.add_argument("--inverse-point", type=float, nargs=3, metavar=("B", "A", "RADIUS"),
                         help="scan a fixed b window in the original start and re-root A")
+    parser.add_argument("--taylor-point", nargs=4, metavar=("B", "A", "A2", "B2"),
+                        help="solve directly by physical Taylor propagation from one late inverse-chart seed")
+    parser.add_argument("--taylor-target", action="append", metavar="B",
+                        help="continue the same physical Taylor root to an increasing b target, repeatable")
+    parser.add_argument("--taylor-check-digits", type=int, default=68,
+                        help="precision for the closest mean gap or signed endpoints in direct Taylor mode; zero disables")
+    parser.add_argument("--taylor-b-step", type=float, default=1., help="maximum b increment between Taylor roots")
     args = parser.parse_args()
     if not 1e-5 <= args.near_c < abs(_C0) or not 0 < args.A_guard < .1:
         parser.error("use near-c between 1e-5 and the named contrast, and a positive A guard below 0.1")
@@ -441,6 +543,25 @@ def main():
 
     def emit(row):
         print(json.dumps(row, allow_nan=False, separators=(",", ":")), flush=True)
+
+    if args.taylor_point:
+        from decimal import Decimal, InvalidOperation
+
+        anchor = dict(zip(("b", "A", "A2", "b2"), args.taylor_point))
+        targets = args.taylor_target or ()
+        digits = args.taylor or 48
+        check = args.taylor_check_digits
+        try:
+            timeline = [Decimal(anchor["b"]), *map(Decimal, targets)]
+            valid = (all(Decimal(value).is_finite() for value in anchor.values())
+                     and all(value.is_finite() for value in timeline)
+                     and all(left < right for left, right in zip(timeline, timeline[1:])))
+        except InvalidOperation:
+            valid = False
+        if not valid or not (check == 0 or check > digits) or not 0 < args.taylor_b_step <= 2:
+            parser.error("use finite increasing b targets, a b step in (0,2], and higher check precision or zero")
+        taylor_path(anchor, targets, digits, check, args.taylor_b_step, emit)
+        return
 
     if args.inverse_point:
         b, center, radius = args.inverse_point

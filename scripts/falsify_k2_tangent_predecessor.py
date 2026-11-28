@@ -224,19 +224,24 @@ def random_cases(seed, count):
 
 def run(cases, horizon, samples, verify_count):
     counts = Counter()
+    contact_classes = {}
     ranked = []
     for case in cases:
         row = study(case, horizon, samples)
         counts["trials"] += 1
         counts["errors"] += int("error" in row)
+        if "span" in row:
+            counts["nonempty_rescaled_windows"] += int(row["span"][0] < row["span"][1])
+            counts["stopped_by_" + row["stop"].replace(" ", "_")] += 1
         if "contact" in row:
             data = row["contact"]
-            counts[data["class"]] += 1
+            group = contact_classes.setdefault(data["class"], Counter())
+            group["contacts"] += 1
             counts["mixed_velocity"] += int(data["velocity_mixed"])
             val, noise = data["F_dot_Dprime_F"], data["F_dot_Dprime_F_roundoff_scale"]
-            counts["positive_curvature"] += int(val > noise)
-            counts["negative_curvature"] += int(val < -noise)
-            counts["curvature_near_zero"] += int(abs(val) <= noise)
+            sign = "positive_curvature" if val > noise else ("negative_curvature" if val < -noise else "curvature_near_zero")
+            counts[sign] += 1
+            group[sign] += 1
         for event in row["events"]:
             if event["resolved"]:
                 ranked.append((abs(event["other_gap"]), case, event))
@@ -273,7 +278,8 @@ def run(cases, horizon, samples, verify_count):
                 row.update(forward_reshoot=forward_checks, forward_reproduced_tangent_lead=success)
                 counts["reproduced_tangent_leads"] += int(success)
         emit(row)
-    emit({"kind": "summary", "counts": counts, "best_companion_gap": min((row[0] for row in ranked), default=None),
+    emit({"kind": "summary", "counts": counts, "contact_classes": contact_classes,
+          "best_companion_gap": min((row[0] for row in ranked), default=None),
           "box": {"rho": [RHO_MIN, RHO_MAX], "ordered_rho": True, "abs_growth_max": ALPHA_MAX,
                   "initial_wall_distance": WALL, "minimum_speed_and_heterogeneity": SPEED_FLOOR,
                   "normalization": "tangent contact at scan 2 (t=1), two recorded scans"}})
