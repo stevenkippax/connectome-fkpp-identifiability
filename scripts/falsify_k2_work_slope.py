@@ -10,9 +10,9 @@ from scipy.optimize import brentq, differential_evolution
 
 from falsify_k2_cases import AttackCase
 from falsify_k2_flow import SolverSettings, f, logit, sigmoid, sigmoid_difference, sigmoid_prime, solve_flow, solve_pair_tail
-from falsify_k2_level_continuation import (NUMERICAL_FAILURES, Q_FLOOR, Q_SLOPE_FLOOR, _event, _measure,
-                                           _sign_brackets)
-from falsify_k2_two_interval import paired_sample, shoot
+from falsify_k2_level_continuation import (NUMERICAL_FAILURES, Q_FLOOR, Q_SLOPE_FLOOR, _event as _level_event,
+                                           _measure, _sign_brackets)
+from falsify_k2_two_interval import averaged_field, paired_sample, shoot
 
 
 SETTINGS = (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15, "Radau"))
@@ -51,6 +51,13 @@ def _slope_metrics(case, alpha2, z, zv, gap):
     # Remove the squared-field term algebraically before evaluating either small defect.
     j_u = _dot(d_u, b * change_p - s * change_lap) + _dot(change_d, f2_v)
     j_v = _dot(d_v, a * change_p - r * change_lap) + _dot(change_d, f1_u)
+    one_minus_twice_u = -np.tanh(z / 2)
+    mean_f1 = averaged_field(r, a, spread, p, one_minus_twice_u, gap)
+    mean_f2 = averaged_field(s, b, spread, p, one_minus_twice_u, gap)
+    e1, e2 = _dot(mean_f1, gap), _dot(mean_f2, gap)
+    fbar1_norm = np.linalg.norm(mean_f1, axis=0)
+    relative_e1 = np.divide(e1, fbar1_norm * terms["gap"], out=np.full_like(e1, np.nan),
+                           where=(fbar1_norm > 1e-12) & (terms["gap"] > 1e-9))
     norm2_mean = (d2_u + d2_v) / 2
     with np.errstate(divide="ignore", invalid="ignore"):
         normalized = terms["Q_slope"] / norm2_mean
@@ -62,8 +69,18 @@ def _slope_metrics(case, alpha2, z, zv, gap):
             "J_u": j_u, "J_v": j_v, "M": normalized, "relative_larger_J": upper_relative,
             "relative_joint_defect": joint_relative, "relative_endpoint_imbalance": endpoint_imbalance,
             "relative_Q": relative_q,
+            "E1": e1, "E2": e2, "Fbar1_norm": fbar1_norm, "relative_E1": relative_e1,
+            "potential_split_defect": e2 - e1 - terms["Q"],
             "J_u_identity_defect": terms["Q_slope"] - d2_u - j_u,
             "J_v_identity_defect": terms["Q_slope"] - d2_v - j_v}
+
+
+def _event(case, measure, bracket):
+    # An unresolved optional angle must not affect the established Q-root criteria.
+    event = _level_event(case, lambda t: {k: v for k, v in measure(t).items() if k != "relative_E1"}, bracket)
+    angle = measure(event["tau"])["relative_E1"]
+    event["relative_E1"] = float(angle) if np.isfinite(angle) else None
+    return event
 
 
 def _stored_bound(case, alpha2, event):
@@ -137,7 +154,8 @@ def _scout(case, horizon, samples, *, regime=False, require_aligned=False):
     valid = negative if len(negative) else np.flatnonzero(_usable(values))
     lowest_q = min(valid, key=lambda index: values["relative_Q"][index]) if len(valid) else None
     pocket = None if lowest_q is None else {"tau": float(grid[lowest_q]),
-                                           **{k: float(v[lowest_q]) for k, v in values.items()}}
+                                           **{k: float(v[lowest_q]) if np.isfinite(v[lowest_q]) else None
+                                              for k, v in values.items()}}
     return {"case": case._asdict(), "alpha2": shot.alpha.tolist(), "events": events,
             "Q_minimum": pocket, "negative_Q_samples": int(len(negative)), **facts,
             "rho_ratio": case.rho2 / case.rho1, "scan2_logit_mismatch": float(np.max(np.abs(shot.residual))),
@@ -508,7 +526,7 @@ def _verify_slope_bracket(anchor, offset, horizon, left, right, field):
             endpoints = [measure(left_fraction), measure(right_fraction)]
             values = [item[field] for item in endpoints]
             if values[0] * values[1] >= 0.:
-                raise ValueError("independent original shots do not bracket the slope equality")
+                raise ValueError("independent original shots do not bracket the requested equality")
             fraction = brentq(lambda a: measure(a)[field], left_fraction, right_fraction, xtol=1e-8)
             methods.append({"method": settings.method, "bracket_values": values, "endpoints": endpoints,
                             "fraction": fraction, "event": measure(fraction)})
@@ -517,8 +535,17 @@ def _verify_slope_bracket(anchor, offset, horizon, left, right, field):
     return methods
 
 
+def _E1_sign(event):
+    angle = event["relative_E1"]
+    if angle is None or abs(angle) <= 1e-9 or abs(event["E1"]) <= 1e-15:
+        return 0
+    return 1 if event["E1"] > 0. else -1
+
+
 def _conditional_campaign(args, emit):
-    for index, objective_name in enumerate(("one-sided", "joint")):
+    potential_objectives = {"min": ("E1-min",), "max": ("E1-max",), "both": ("E1-min", "E1-max")}
+    objectives = potential_objectives[args.conditional_e1] if args.conditional_e1 else ("one-sided", "joint")
+    for index, objective_name in enumerate(objectives):
         rng = np.random.default_rng(args.seed + index)
         population = rng.uniform(-1, 1, size=(args.de_popsize * 7, 7))
         population[:, 0] = rng.integers(len(SLOPE_SEEDS), size=len(population))
@@ -526,6 +553,7 @@ def _conditional_campaign(args, emit):
         population[:len(SLOPE_SEEDS), 1:] = 0.
         candidates, counts = [], Counter()
         sign_challenges = {}
+        e1_counts = Counter({"negative": 0, "positive": 0, "unresolved": 0})
 
         def objective(point):
             anchor = SLOPE_SEEDS[int(np.clip(np.rint(point[0]), 0, len(SLOPE_SEEDS) - 1))]
@@ -543,7 +571,16 @@ def _conditional_campaign(args, emit):
             counts["resolved_upward_roots"] += 1
             counts["J_u_nonnegative"] += event["J_u"] >= 0.
             counts["J_v_nonnegative"] += event["J_v"] >= 0.
-            score = -event["relative_larger_J"] if objective_name == "one-sided" else event["relative_joint_defect"]
+            sign = _E1_sign(event)
+            e1_counts["negative" if sign < 0 else "positive" if sign > 0 else "unresolved"] += 1
+            if objective_name == "one-sided":
+                score = -event["relative_larger_J"]
+            elif objective_name == "joint":
+                score = event["relative_joint_defect"]
+            else:
+                if not sign:
+                    return 2.
+                score = event["relative_E1"] * (1. if objective_name == "E1-min" else -1.)
             result = (score, anchor, offset, event)
             candidates.append(result)
             for field in ("J_u", "J_v"):
@@ -556,7 +593,13 @@ def _conditional_campaign(args, emit):
                                maxiter=args.de_generations, init=population, seed=args.seed + index,
                                polish=False, workers=1)
         ranked = sorted(candidates, key=lambda item: item[0])
+        potentials = [item[3] for item in ranked if _E1_sign(item[3])]
         emit({"stage": "conditional-summary", "objective": objective_name, "counts": dict(counts),
+              "E1_sign_counts": dict(e1_counts),
+              "E1_minimum": min(potentials, key=lambda event: event["E1"], default=None),
+              "E1_maximum": max(potentials, key=lambda event: event["E1"], default=None),
+              "relative_E1_minimum": min(potentials, key=lambda event: event["relative_E1"], default=None),
+              "relative_E1_maximum": max(potentials, key=lambda event: event["relative_E1"], default=None),
               "best_untraced": ranked[0][3] if ranked else None})
         finalists = list(sign_challenges.values())
         finalists.extend(ranked[:max(4, 4 * args.replay)])
@@ -580,8 +623,11 @@ def _conditional_campaign(args, emit):
                 connected_count += 1
                 report["endpoint_replays"] = _replay(AttackCase(**event["case"]), line[-1])
                 reports = []
-                for field in ("J_u", "J_v"):
+                fields = ("J_u", "J_v", "E1") if args.conditional_e1 else ("J_u", "J_v")
+                for field in fields:
                     for left, right in zip(line, line[1:]):
+                        if field == "E1" and (not _E1_sign(left) or not _E1_sign(right)):
+                            continue
                         if left[field] * right[field] < 0.:
                             replays = _verify_slope_bracket(anchor, offset, args.horizon, left, right, field)
                             verified = (all("error" not in replay for replay in replays) and
@@ -604,6 +650,8 @@ def main():
     modes.add_argument("--broad", action="store_true", help="independent C7b, C8 and mixed-rank families")
     modes.add_argument("--regime-input", help="stored Regime A matched-design JSONL")
     modes.add_argument("--conditional", action="store_true", help="optimize only resolved upward Q=0 branches")
+    modes.add_argument("--conditional-e1", choices=("min", "max", "both"),
+                       help="separately optimize the signed common potential gap along upward Q roots")
     modes.add_argument("--case", help="refit the original IVPs at the selected case time, or use --bracket for a Q root")
     parser.add_argument("--bracket", nargs=2, type=float, metavar=("LOW", "HIGH"), help="elapsed Q-root bracket for --case")
     parser.add_argument("--count", type=int, default=60, help="new seeds per broad family")
@@ -621,7 +669,7 @@ def main():
     def emit(row):
         print(json.dumps(row, allow_nan=False), flush=True)
 
-    if args.conditional:
+    if args.conditional or args.conditional_e1:
         if not (12 < args.horizon <= 1000 and args.de_generations >= 1 and args.de_popsize >= 2 and args.replay >= 0):
             parser.error("conditional search needs horizon >12, at least one generation, and population multiplier >=2")
         _conditional_campaign(args, emit)
