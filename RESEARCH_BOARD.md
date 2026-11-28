@@ -1255,3 +1255,39 @@ python -B scripts/falsify_k2_initial_clock_operator.py --case '{"name":"inverse-
 python -B scripts/falsify_k2_initial_clock_operator.py --two-phase-control
 python -B scripts/falsify_k2_initial_clock_operator.py --count 0 --ties 0 --optimize --optimize-starts 2 --optimize-steps 12 --replay 1
 ```
+
+### 2026-11-28 — Resolving the closest anti-diagonal clock and its flux cancellation
+
+On the closest anti-diagonal design, the geometric event has a common node-1 occupancy. Enforcing that shared occupancy when propagating the two clock windows gives numerical bounds $[0.9989586399583,0.9989906404652]$ and $[0.9989586401258,0.9989906403637]$ for $R_{\max}(b)/R_{\rm loop}$ in DOP853 and Radau. Both lie below one. The calculation uses the same $10^{-11}$ dense-output state allowance as the event checker and a physical acceleration bound on the occupancy box. Use $(r,s)=(0.16539629113955842,0.3054970053518067)$, $x(0)=(0.054361750666755616,0.9666467954840668)$, $\alpha_v=(-7.304403101218741,8.157582119387381)$ and the one-unit shot $\alpha_u=(-3.985477581090468,4.40861313956293)$. The ordered offset ratio is $3.90372$.
+
+On the separate $(0.05,0.96)$ witness above, write the difference between the two time averages as a sum of a spatial term and a term due to unequal time spent at each occupancy. The spatial term was $+0.000657929126$ / $+0.000657929120$, and the time-weight term was $-0.015833257328$ / $-0.015833257714$. Their sum reproduced the separate time integrals to $1.3\,10^{-10}$ and $1.1\,10^{-12}$. This accounts for the reversal despite the positive equal-occupancy derivative.
+
+```sh
+python -B scripts/falsify_k2_leg_ratio.py --antidiagonal --corner .3054970053518067 .5414006953982742 .054361750666755616 .033353204515933155 .957356426975882 3.8682186126039895
+```
+
+### 2026-11-28 — Both signs of a term in the initial-velocity test
+
+**FALSIFIED for the proposed universal negative sign of the second integral in T26's test of $H_0\le M$.** Let $w(t)=-\dot z(t)$ and write $\det K(M-H_0)=I_0+I_1$, with $I_1=\int_0^1[K_{11}U_{01}(1,t)-K_{01}U_{11}(1,t)](M-w_1(t))\,dt$. At $r=0.1$, $\alpha=(-2,-0.1)$ and $x(0)=(0.45,0.55)$ both occupancies decline. The slower node's logit speed $w_1$ rises from $0.140404040404$ to $0.252611418175$. Separate original physical and reverse terminal-variational integrations gave $I_1=+0.001098375204748$ with DOP853 and Radau. The companion $I_0=+0.116769446898$, and their sum $+0.117867822102$ agrees with $\det K(M-H_0)$ within $6.3\,10^{-15}$. Swapping the nodes and evaluating the corresponding test of the other component gives an off-diagonal contribution of $-0.00163460834733$. The total inequality survived both cases.
+
+Four independent variance-swap controls prescribed equal initial logit decline speeds and shot one coordinate to $0.5$ at time 1. At $r=0.05$, $x(0)=(0.999,0.85)$ and $\alpha=(-5.02214181599426,-12.538030646000728)$, the trajectory ended at $(0.5,0.00239376421733)$. Here the initial and final variance ratios $p_0(0)/p_1(0)$ and $p_1(1)/p_0(1)$ were $0.00783529$ and $0.00955214$. The row sums of $B$ were $0.52656262$ and $0.23570459$. This genuinely reversed the variance order with both initial speeds tied, while preserving the single-trajectory bound.
+
+**FALSIFIED also for bounding $\max_i H_i$ by the largest separate harmonic mean of the two logit speeds.** At $r=0.5$, $\alpha=(-2,-12)$ and $x(0)=(0.999,0.98)$ the two harmonic means on $[0,1]$ are $(5.400345736730,4.428995967833)$, while $H=(5.833949205687,3.593625490187)$. DOP853 and Radau gave excess $+0.433603468969$ / $+0.433603468957$. An independent reconstruction using the physical-speed ratio gave $H_0/H_1=1.62341602418410$. The true initial speed maximum is $M=11.515306122449$, leaving $\max_i H_i-M=-5.681356916762$. Neither scalar shortcut settles C0.
+
+```sh
+python -B scripts/falsify_k2_initial_clock_operator.py --terminal-decomposition
+python -B scripts/falsify_k2_initial_clock_operator.py --variance-swap-controls
+python -B scripts/falsify_k2_harmonic_clock.py --case '{"name":"rounded-variance-swap","rho1":0.5,"rho2":0.501,"alpha1":[-2,-12],"u0":[0.999,0.98],"tau":1}'
+```
+
+### 2026-11-28 — The local clock maximum can rise while its global bound holds
+
+**FALSIFIED for two stronger versions of the single-orbit inequality.** Let $K(t)=\partial z(t)/\partial\alpha$, $w(t)=-\dot z(t)$ and $h(t)=tK(t)^{-1}w(t)$. The first proposed shortcut requires $tK(t)^{-1}\mathbf1\ge\mathbf1$ componentwise. The second requires $\max_i h_i(t)$ to decrease with the observation horizon. Both fail in the same strictly declining original IVP.
+
+Take $r=0.2$, $\alpha=(-25,-4)$, $x(0)=(0.9997,0.91)$. The second row sum of $tK(t)^{-1}$ drops below one between $t=0.62371498999$ and $0.76636125979$, reaching an excess of $-0.008523777570$ near $0.683291598$. The active component of $h$ switches at $t=0.711513899949$ with both components $4.582284090398$ and one-sided active slopes $-32.60288072$ and $+0.04618251$. At the fixed time $0.713636363636$ the second component is strictly active: $h=(4.51455954927,4.58235864098)$ and $h_1'=+0.0242097504$. Changing only $r$ to $0.02$ gives a second example. At $t=0.8902692714$ it has $h=(4.040147336,4.050268485)$ and active derivative $+0.000587679571$. Original physical and logit variational solves under DOP853 and Radau verified both effects. The observed maxima through elapsed 2 remained the initial values, $84.81794538$ and $30.98179454$. These examples leave the weaker required inequality $\max_i h_i(t)\le\max_i w_i(0)$ open.
+
+```sh
+python -B scripts/falsify_k2_initial_clock_operator.py --growth-rows --growth-horizon 2 --case '{"name":"horizon-rebound","rho1":0.2,"rho2":0.201,"alpha1":[-25,-4],"u0":[0.9997,0.91],"tau":1}' --replay 1
+```
+
+Restarting the two rebound orbits near their instantaneous velocity ties also gave no violation of the bound relative to the new start. There were 32 starts per orbit and 1,683 / 1,673 evaluated intervals. On intervals of length at least 0.1 the largest normalized excesses were $-0.00386364838$ and $-0.000223906928$. On intervals straddling the original rebound they were $-0.000248661174$ and $-0.000133895947$. The optimizer's two closest overall restarts were $[0.746513899949,0.751513899949]$ at $r=0.2$ and $[0.924769271406,0.974769271406]$ at $r=0.02$. Reproduce with `python -B scripts/falsify_k2_initial_clock_operator.py --growth-restarts`.

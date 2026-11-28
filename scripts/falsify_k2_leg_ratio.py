@@ -13,7 +13,7 @@ from falsify_k2_async_intersections import _solver_agreement
 from falsify_k2_clock_lag import _inverse_chart
 from falsify_k2_flow import (branch_derivative, f, initial_velocity, logit, shoot_alpha, sigmoid,
                              sigmoid_difference, solve_flow)
-from falsify_k2_lag_sign import FAILURES, SETTINGS, _first_return
+from falsify_k2_lag_sign import FAILURES, SETTINGS, STATE_ATOL, _first_return
 from falsify_k2_level_continuation import _sign_brackets
 from falsify_k2_two_rho import emit
 
@@ -111,6 +111,26 @@ def _ordered_corner(x):
             and geometry["derivative_numerator"]>1e-9)
 
 
+def _common_q_clock_bounds(event, a, b, r, s):
+    """Propagate both return windows through their shared physical node 1."""
+    clocks = np.array([event["t_u"],event["t_v"]])
+    windows = np.array([event["elapsed_bounds_u"],event["elapsed_bounds_v"]])
+    radius = np.max(abs(windows-clocks[:,None]),axis=1)
+    rates = np.array([r,s])
+    growth = np.array([a,b])
+    x,q = np.array([event["state_u"],event["state_v"]]).T
+    velocity = growth[:,1]*q*(1.-q)+rates*(x-q)
+    slope_error = (abs(growth[:,1])+2.*rates)*STATE_ATOL
+    # Bound |d²q/dt²| using the physical Jacobian on the whole occupancy box.
+    field_bound = abs(growth)/4.+rates[:,None]
+    curvature = rates*field_bound[:,0]+(abs(growth[:,1])+rates)*field_bound[:,1]
+    q_error = abs(q[0]-q[1])+2.*STATE_ATOL+slope_error@radius+.5*curvature@(radius**2)
+    # Use F_u1*dt_u-F_v1*dt_v = O(q_error) for the same common coordinate.
+    ratio = clocks[1]/clocks[0]
+    ratio_error = (abs(velocity[0]/velocity[1]-ratio)*radius[0]+q_error/abs(velocity[1]))/(clocks[0]-radius[0])
+    return (ratio-ratio_error,ratio+ratio_error)
+
+
 def _antidiagonal_audit(paths, clocks, a, b, r, s, delta, event, samples):
     kapp = r/s
     origin = sigmoid(paths[0](0.))
@@ -175,15 +195,23 @@ def _antidiagonal_audit(paths, clocks, a, b, r, s, delta, event, samples):
         dx = right-left
         values = [_flux_geometry(np.array([left+fraction*dx,q]))["d_fbar_dx0"]
                   for fraction in np.linspace(0.,1.,5)]
-        difference = _fbar(np.array([right,q]))-_fbar(np.array([left,q]))
-        return [float(min(values)),float(max(values)),float(difference)]
+        flux_u,flux_v = (_fbar(np.array([node,q])) for node in (left,right))
+        w_u = -1./(clocks[0]*(a[1]*q*(1.-q)+r*(left-q)))
+        w_v = -1./(clocks[1]*(b[1]*q*(1.-q)+s*(right-q)))
+        return [float(min(values)),float(max(values)),float(flux_v-flux_u),
+                float((flux_v-flux_u)*w_v),float(flux_u*(w_v-w_u))]
 
     grid = [same_coordinate(float(pos)) for pos in np.linspace(lo,hi,samples+2)[1:-1]]
-    fixed_q_average, error = quad_vec(lambda q:same_coordinate(float(np.clip(-logit(q),lo,hi)))[2]/(q_max-q_min),
-                                     q_min,q_max,epsabs=2e-12,epsrel=5e-10)
+    def integrands(q):
+        difference,phase,weighting = same_coordinate(float(np.clip(-logit(q),lo,hi)))[2:]
+        return np.array([difference/(q_max-q_min),phase,weighting])
+
+    (fixed_q_average,phase,weighting),error = quad_vec(integrands,q_min,q_max,epsabs=2e-12,epsrel=5e-10)
     return {**results,"common_q_flux_range":[min(point[2] for point in grid),max(point[2] for point in grid)],
             "common_q_ordinate_derivative_range":[min(point[0] for point in grid),max(point[1] for point in grid)],
-            "common_q_mean_flux_difference":float(fixed_q_average),"common_q_quadrature_error":float(error)}
+            "common_q_mean_flux_difference":float(fixed_q_average),"common_q_quadrature_error":float(error),
+            "rival_clock_weighted_phase_term":float(phase),"separate_clock_weighting_term":float(weighting),
+            "weighted_decomposition_defect":float(phase+weighting-measured_flux)}
 
 
 def antidiagonal_check(point, settings, samples=76, verify=False):
@@ -195,6 +223,8 @@ def antidiagonal_check(point, settings, samples=76, verify=False):
     a,b,delta,x = (np.asarray(shot[key])[order] for key in ("alpha1","alpha2","delta","u0"))
     row = {**shot,"ordered_start":x,"ordered_alpha1":a,"ordered_alpha2":b,"ordered_delta":delta,
            "ordered_delta_ratio":float(delta[0]/delta[1]),"start_geometry":_flux_geometry(x)}
+    row["time_one_R_loop"] = row.pop("R_loop")
+    row["time_one_R_max_over_R_loop"] = row.pop("R_max_over_R_loop")
     if not _ordered_corner(x):
         return {**row,"status":"outside ordered anti-diagonal corner"}
     if shot["W_start"]<=1e-12 or delta[0]-delta[1]<=1e-10:
@@ -221,6 +251,11 @@ def antidiagonal_check(point, settings, samples=76, verify=False):
                      event["elapsed_bounds_v"][1]/(kappa*event["elapsed_bounds_u"][0]))
     initial_max = kappa*np.max(-np.asarray(shot["initial_logit_velocity_v"]))
     r_max = 1+delta[0]/initial_max
+    separate_bounds = [r_max/eq_max,r_max/eq_min]
+    common_q = _common_q_clock_bounds(event,a,b,r,s)
+    p_bounds = [max(separate_bounds[0],r_max*kappa/common_q[1]),separate_bounds[1]]
+    if common_q[0]>0.:
+        p_bounds[1] = min(p_bounds[1],r_max*kappa/common_q[0])
     physical_drop = x-np.mean([event["state_u"],event["state_v"]],axis=0)
     d = logit(x)-(paths[0](tu)+paths[1](tv))/2.
     flux = (np.mean(delta)-(ratio-1.)*np.mean(d)/(tv/kappa))/r
@@ -240,7 +275,8 @@ def antidiagonal_check(point, settings, samples=76, verify=False):
                     "endpoint_W":[w_start,w_end],**_flux_geometry(state)}
         side_roots.append(root)
     row.update(status="verified positive loop",R_loop=ratio,R_max=r_max,P_loop=r_max/ratio,
-               P_bounds=[r_max/eq_max,r_max/eq_min],canonical_fitted_alphas=[tu*a,tv*b],
+               P_bounds=p_bounds,independent_clock_P_bounds=separate_bounds,
+               common_q_clock_ratio_bounds=common_q,canonical_fitted_alphas=[tu*a,tv*b],
                canonical_rhos=[r*tu,s*tv],physical_drop=physical_drop,
                flux_difference_from_endpoints=flux,flux_scale_from_endpoints=r*flux/np.mean(delta),
                chord_action_from_endpoints=delta[0]*d[1]-delta[1]*d[0],

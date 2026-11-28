@@ -8,6 +8,7 @@ import json
 import numpy as np
 from scipy.integrate import solve_ivp
 from scipy.linalg import expm
+from scipy.optimize import brentq, minimize_scalar
 
 from falsify_k2_cases import AttackCase
 from falsify_k2_flow import (
@@ -243,7 +244,7 @@ def optimization_sector(row):
     return row["status"]
 
 
-def optimize(evaluate, seed, starts, steps):
+def optimize(evaluate, seed, starts, steps, *, emit_summary=True):
     rng = np.random.default_rng(seed)
     initial = (
         ("declining", .08, (-3., -2.), (.22, .74)),
@@ -292,11 +293,12 @@ def optimize(evaluate, seed, starts, steps):
                 if best is None or row[metric] > best[metric]:
                     current, best = proposal, row
                     counts["improvements"] += 1
-            emit({"stage":"optimization-start", "objective":label, "sector":sector, "start":i,
-                  "counts":dict(counts), "best":None if best is None else {
-                      "case":best["case"], "status":best["status"], "qualification":optimization_sector(best),
-                      "margin":best[metric], "contrast":best["initial_state_contrast"],
-                      "start_speed":best["start_speed"], "wall":best["initial_occupancy_wall_margin"]}})
+            if emit_summary:
+                emit({"stage":"optimization-start", "objective":label, "sector":sector, "start":i,
+                      "counts":dict(counts), "best":None if best is None else {
+                          "case":best["case"], "status":best["status"], "qualification":optimization_sector(best),
+                          "margin":best[metric], "contrast":best["initial_state_contrast"],
+                          "start_speed":best["start_speed"], "wall":best["initial_occupancy_wall_margin"]}})
 
 
 def two_phase_control():
@@ -350,6 +352,368 @@ def two_phase_control():
               "physical_endpoint_mismatch":max(abs(row["scan2"]-second)), "replay":row})
 
 
+def terminal_decomposition(case, settings):
+    """Cramer terms computed using original physical states and a reverse propagator."""
+    check = diagnose(case,settings)
+    oriented = AttackCase(**check["oriented_case"])
+    r, a, x0 = oriented.rho1, np.asarray(oriented.alpha1), np.asarray(oriented.u0)
+    M = check["M"]
+    tolerance = {"method":settings.method, "rtol":settings.rtol, "atol":settings.atol}
+
+    def field(_, x):
+        return a*x*(1-x)-r*(L@x)
+
+    original = solve_ivp(field,(0.,1.),x0,dense_output=True,**tolerance)
+    if not original.success:
+        raise NumericalError(original.message)
+    x_end = original.y[:,-1]
+    p_end = x_end*(1-x_end)
+    if min(p_end) < 1e-9:
+        raise NumericalError("terminal physical occupancy below decomposition floor")
+
+    def reverse(t, state):
+        x = original.sol(t)
+        p = x*(1-x)
+        w = -field(t,x)/p
+        G = np.diag(a*(1-2*x))-r*L
+        P = state[:4].reshape(2,2)
+        U = P*p[None,:]/p_end[:,None]
+        return np.r_[(-P@G).ravel(), -U.ravel(), (-U*(M-w)[None,:]).ravel()]
+
+    terminal = solve_ivp(reverse,(1.,0.),np.r_[np.eye(2).ravel(),np.zeros(8)],
+                         dense_output=True,**tolerance)
+    if not terminal.success:
+        raise NumericalError(terminal.message)
+    _, K, weighted = terminal.y[:,-1].reshape(3,2,2)
+    adj_K = np.array([[K[1,1],-K[0,1]],[-K[1,0],K[0,0]]])
+    terms = adj_K@weighted
+    det = np.linalg.det(K)
+    expected = det*(M-check["H"])
+    grid = np.linspace(0.,1.,101)
+    path = original.sol(grid)
+    w = r*(L@path)/(path*(1-path))-a[:,None]
+    U = terminal.sol(grid)[:4].reshape(2,2,-1)*(path*(1-path))[None,:,:]/p_end[:,None,None]
+    kernels = np.einsum("ij,jkn->ikn",adj_K,U)
+    return {"case":oriented._asdict(),**tolerance,"status":check["status"],"w0":w[:,0],
+            "w1":w[:,-1],"min_logit_decrease_speed":np.min(w,axis=1),
+            "max_logit_decrease_speed":np.max(w,axis=1),"M":M,"H":check["H"],"K":K,"det_K":det,
+            "terms_by_target_and_source":terms, "total_by_target":terms.sum(axis=1),
+            "expected_total":expected, "sum_identity_defect":max(abs(terms.sum(axis=1)-expected)),
+            "K_defect":max(abs(K-check["K"]).ravel()),
+            "kernel_endpoints":kernels[:,:,[0,-1]],
+            "sampled_kernel_sign_brackets":[[_sign_brackets(grid,k,1e-12) for k in target] for target in kernels],
+            "initial_state":x0, "terminal_state":x_end,
+            "B_row_sums":check["B_row_sums"], "H_relative_excess_by_target":check["H"]/M-1.,
+            "variance_ratio_initial_p0_over_p1":x0[0]*(1-x0[0])/(x0[1]*(1-x0[1])),
+            "variance_ratio_final_p1_over_p0":p_end[1]/p_end[0],
+            "rho_J_f_swap_margins":r*np.array([
+                (x0[0]-x0[1])**2/(x0[0]*(1-x0[0])),(x_end[0]-x_end[1])**2/p_end[1]]),
+            "max_B_row_excess":check["max_B_row_excess"],"max_H_relative_excess":check["max_relative_H_excess"]}
+
+
+def variance_swap_controls():
+    designs = (
+        (.01,(.999,.98)),
+        (.15,(.999,.98)),
+        (.5,(.999,.98)),
+        (.05,(.999,.85)),
+    )
+    for index, (r, x) in enumerate(designs):
+        z0 = logit(np.asarray(x))
+        baseline = r*f(z0)
+        # Set both initial logit speeds to the same value and shoot x_0(1)=1/2.
+        low, high = max(1e-8,max(baseline)-50.),min(baseline)+50.
+        for settings in SETTINGS:
+            def endpoint(speed):
+                return solve_flow(r,baseline-speed,z0,1.,settings).z[0]
+
+            speed = brentq(endpoint,low,high,xtol=1e-12)
+            case = AttackCase(f"T26-true-tied-variance-swap-{index}",r,r+.001,tuple(baseline-speed),x,1.)
+            emit(terminal_decomposition(case,settings))
+
+
+def inverse_growth_rows(case, settings=AUTO, *, physical=False, horizon=1.):
+    """Evaluate t*K(t)^(-1)*1-1 without subtracting unit row sums."""
+    r, a, x0 = case.rho1, np.asarray(case.alpha1), np.asarray(case.u0)
+    if not (.001 <= r <= 1000. and np.max(abs(a)) <= 50. and np.all((x0 >= 1e-5)&(x0 <= 1.-1e-5))):
+        raise ValueError("outside K2 rate or initial-state box")
+    z0 = logit(x0)
+    w0 = r*f(z0)-a
+    movement = np.linalg.norm(w0*sigmoid_prime(z0))
+    if min(movement,abs(x0[0]-x0[1])+abs(a[0]-a[1])) < 1e-8:
+        raise ValueError("stationary or homogeneous initial state")
+    scale = max(1e-12, r*np.max(sigmoid_prime(z0)*f(z0)**2))
+    def rhs(t, y):
+        state, K, d = y[:2], y[2:6].reshape(2,2), y[6:]
+        if physical:
+            p, jump = state*(1-state), state[0]-state[1]
+            A = np.diag(a*(1.-2.*state))-r*L
+            return np.r_[a*p-r*(L@state),(A@K+np.diag(p)).ravel(),A@d+t*r*jump**2/scale]
+        diffusion, D = f_and_jacobian(state)
+        A = -r*D
+        loss = r*sigmoid_prime(state)*diffusion**2
+        return np.r_[a-r*diffusion,(A@K+np.eye(2)).ravel(),A@d+t*loss/scale]
+
+    stiffness = max(np.max(abs(a)),r*np.linalg.norm(f_and_jacobian(z0)[1],ord=np.inf))
+    method = settings.method if settings.method!="auto" else ("Radau" if stiffness>250. or r>35. else "DOP853")
+    initial = np.r_[x0 if physical else z0,np.zeros(6)]
+    sol = solve_ivp(rhs,(0.,horizon),initial,method=method,rtol=settings.rtol,atol=settings.atol,
+                    first_step=min(.001,.02/stiffness) if stiffness else None,dense_output=True)
+    if not sol.success:
+        raise NumericalError(sol.message)
+    grid = np.unique(np.r_[np.geomspace(1e-5,horizon,51),np.linspace(.01,horizon,244 if horizon>1. else 122)])
+    sample = sol.sol(grid).T
+    K, d = sample[:,2:6].reshape(-1,2,2), sample[:,6:]*scale
+    if physical:
+        p = sample[:,:2]*(1.-sample[:,:2])
+        if np.min(p) < 1e-10:
+            raise NumericalError("terminal physical occupancy below inverse-growth replay floor")
+        K = K/p[:,:,None]
+        d = d/p
+    nt = grid[:,None,None]
+    cond = np.linalg.cond(K/nt)
+    if np.max(cond)>1e8:
+        raise NumericalError("ill-conditioned growth propagator")
+    row_delta = np.linalg.solve(K/nt,(d/grid[:,None])[:,:,None])[:,:,0]
+    direct = np.linalg.solve(K/nt,np.ones_like(d)[:,:,None])[:,:,0]-1.
+    normalized = row_delta/grid[:,None]
+    i, j = np.unravel_index(np.argmin(normalized),normalized.shape)
+    k, l = np.unravel_index(np.argmin(row_delta),row_delta.shape)
+    strong = np.flatnonzero(grid>=.05)
+    ii, jj = np.unravel_index(np.argmin(row_delta[strong]),row_delta[strong].shape)
+    strong_index = strong[ii]
+    data = {"case":case._asdict(), "method":method, "physical":physical,
+            "rtol":settings.rtol, "atol":settings.atol,"w0":w0,
+            "status":"strict-common-sign" if min(w0)>0 or max(w0)<0 else "mixed",
+            "contrast":abs(x0[0]-x0[1]),"motion":movement,"samples":len(grid),"horizon":horizon,
+            "min_normalized":{"margin":normalized[i,j],"time":grid[i],"component":int(j),
+                              "margins":row_delta[i],"condition":cond[i]},
+            "min_raw":{"margin":row_delta[k,l],"time":grid[k],"component":int(l)},
+            "min_after_point05":{"margin":row_delta[strong_index,jj],"time":grid[strong_index],
+                                 "component":int(jj)},
+            "direct_subtraction_difference":np.max(abs(row_delta-direct)),
+            "endpoint_margins":row_delta[-1],
+            "small_time_linear_coefficient":.5*r*sigmoid_prime(z0)*f(z0)**2}
+    if row_delta[k,l] < -1e-9:
+        def at(t):
+            state = sol.sol(t)
+            K = state[2:6].reshape(2,2)
+            d = scale*state[6:]
+            if physical:
+                p = state[:2]*(1.-state[:2])
+                K, d = K/p[:,None], d/p
+            return K, d, logit(state[:2]) if physical else state[:2]
+
+        def margin(t):
+            K, d, _ = at(t)
+            return np.linalg.solve(K,d)[l]
+
+        def active_derivative(t):
+            if t == 0.:
+                h = w0
+                derivative = -.5*r*f_and_jacobian(z0)[1]@w0
+            else:
+                K, _, z = at(t)
+                w = r*f(z)-a
+                h = np.linalg.solve(K/t,w)
+                derivative = h/t-np.linalg.solve(K,h)
+            if max(w0)<0:
+                h, derivative = -h, -derivative
+            active = int(np.argmax(h))
+            return {"time":t,"h":h,"derivative":derivative,
+                    "active":active,"active_value":derivative[active]}
+
+        refined = minimize_scalar(margin,bounds=(grid[max(0,k-1)],grid[min(len(grid)-1,k+1)]),
+                                  method="bounded",options={"xatol":1e-12})
+        changes = _sign_brackets(grid,row_delta[:,l],1e-9)
+        data["negative_component"] = {"component":int(l),"refined_time":refined.x,
+            "refined_margin":refined.fun,"brackets":changes,
+            "crossings":[brentq(margin,*bracket,xtol=2e-12) for bracket in changes]}
+        data["active_derivative"] = active_derivative(refined.x)
+        negative_samples = grid[np.min(row_delta,axis=1)<-1e-9]
+        data["max_active_derivative_on_negative_samples"] = max(
+            (active_derivative(t) for t in negative_samples),key=lambda e:e["active_value"])
+        all_times = np.unique(np.r_[0.,grid,np.linspace(0.,horizon,401)])
+        speed_rows = [active_derivative(t) for t in all_times]
+        signed_speed_gap = np.array([row["h"][0]-row["h"][1] for row in speed_rows])
+        switches = _sign_brackets(all_times,signed_speed_gap,1e-8)
+        switch_points = [brentq(lambda t: np.diff(active_derivative(t)["h"])[0],*bracket,xtol=2e-12)
+                         for bracket in switches]
+        values = np.array([row["active_value"] for row in speed_rows])
+        extrema = list(speed_rows)
+        for n in np.flatnonzero((values[1:-1]>values[:-2])&(values[1:-1]>values[2:]))+1:
+            peak = minimize_scalar(lambda t:-active_derivative(t)["active_value"],
+                                   bounds=(all_times[n-1],all_times[n+1]),method="bounded")
+            extrema.append(active_derivative(peak.x))
+        switch_rows = [active_derivative(t) for t in switch_points]
+        for entry in switch_rows:
+            # At a tie the upper right derivative is the larger of the two one-sided component slopes.
+            entry["active"] = int(np.argmax(entry["derivative"]))
+            entry["active_value"] = entry["derivative"][entry["active"]]
+        data["active_switches"] = switch_rows
+        data["just_after_active_switches"] = [
+            active_derivative(min(horizon,t+.0005)) for t in switch_points]
+        data["endpoint_h"] = speed_rows[-1]["h"]
+        data["max_active_derivative_over_horizon"] = max(extrema+switch_rows,
+                                                          key=lambda e:e["active_value"])
+        data["max_h_on_scan"] = max(np.max(e["h"]) for e in extrema)
+    return data
+
+
+def growth_row_controls(seed, count, ties, optimize_counts):
+    yield from designs(seed,count,ties)
+    for i, (r, a, x) in enumerate((
+        (.15,(-5.276948689344106,-8.275209705462265),(.999,.98)),
+        (.5,(-2.276105007846434,-12.27030839490696),(.999,.98)),
+        (.05,(-5.02214181599426,-12.538030646000728),(.999,.85)),
+        (.8,(-14.811897007666259,2.208452195403614),(.95,.995)),
+        (.8,(-7.99407564136472,0.),(.95,.995)),
+        (.1,(-2.,-.1),(.45,.55)),
+        (.006030413166762984,(-4.060471322861901,-2.3548186081723244),(.9810611253754894,.9508192885972984)),
+        (.003370080637723654,(-4.92500114290358,-3.4927159397037477),(.942881513284657,.9879999978312166)),
+        (.0016552180509742233,(-6.569743212138803,.8922000508041845),(.4024476160234055,.4707528422990162)),
+        (.022624242082250928,(-.8097419720441285,2.0853930426324405),(.5260522148142166,.9894993411194977)),
+        (.01,(-6.7942660893743065,-6.994150157115517),(.999,.98)),
+        (.12,(-14.,-3.),(.89,.21)),
+        (.03,(-45.,.2),(.89,.91)),
+        (1.1,(-10.99185400687649,0.),(.95,.995)),
+        (.5,(-1.,-14.),(.99,.64)),
+        (.35,(-33.,2.),(.92,.995)),
+        (4.5,(-16.,9.),(.93,.89)),
+        (.25,(-8.,18.),(.0002,.002)),
+        (1.5,(-27.,8.),(.77,.86)),
+        (2.5,(-35.,-4.),(.64,.94)),
+        (.05,(6.,-24.),(.22,.72)),
+        (.2,(-25.,-4.),(.9997,.91)),
+        (.02,(-25.,-4.),(.9997,.91)),
+        (.5,(-30.,.5),(.99,.25)),
+    )):
+        yield AttackCase(f"growth-row-named-{i}",r,r+.001,a,x,1.)
+    if optimize_counts is not None:
+        accepted = []
+
+        def record_previous_design(case):
+            try:
+                row = diagnose(case)
+            except FAILS:
+                return None
+            accepted.append(case)
+            return row
+
+        optimize(record_previous_design,seed,*optimize_counts,emit_summary=False)
+        yield from accepted
+
+
+def run_growth_rows(cases, limit, horizon=1.):
+    rows, counts = [], Counter()
+    for case in cases:
+        counts["attempted"] += 1
+        try:
+            row = inverse_growth_rows(case,horizon=horizon)
+        except FAILS as error:
+            counts[str(error)] += 1
+            continue
+        for key in ("min_raw","min_after_point05"):
+            counts[key+" < -1e-9"] += row[key]["margin"] < -1e-9
+        counts[row["status"]] += 1
+        rows.append(row)
+    emit({"stage":"growth-row-summary","counts":dict(counts)})
+    finalists = {}
+    for label, subset in (
+        ("all",rows),
+        ("nonuniform",[row for row in rows if row["contrast"]>=.025 and row["motion"]>=.02]),
+        ("declining",[row for row in rows if row["status"]=="strict-common-sign" and row["contrast"]>=.025
+                      and row["motion"]>=.02]),
+        ("mixed",[row for row in rows if row["status"]=="mixed" and row["contrast"]>=.025
+                  and row["motion"]>=.02]),
+    ):
+        for metric in ("min_raw","min_normalized","min_after_point05"):
+            for row in sorted(subset,key=lambda row: row[metric]["margin"])[:limit]:
+                finalists.setdefault(row["case"]["name"],(row,[]))[1].append(label+"/"+metric)
+    for row in (r for r in rows if r["min_raw"]["margin"]<-1e-9):
+        finalists.setdefault(row["case"]["name"],(row,[]))[1].append("negative")
+    for row, labels in finalists.values():
+        case = AttackCase(**row["case"])
+        replays = []
+        for settings in SETTINGS:
+            for physical in (False,True):
+                try:
+                    replays.append(inverse_growth_rows(case,settings,physical=physical,horizon=horizon))
+                except FAILS as error:
+                    replays.append({"method":settings.method,"physical":physical,"error":str(error)})
+        emit({"stage":"growth-row-replay","objectives":labels,"scout":row,"replays":replays})
+
+
+def restart_growth_bounds():
+    for rho, rebound in ((.2,.711513899949),(.02,.889769271406)):
+        a, x0 = np.array([-25.,-4.]), np.array([.9997,.91])
+        base = solve_flow(rho,a,logit(x0),2.,AUTO,dense_output=True)
+        w_delta = lambda t: np.diff(rho*base.f_at(t)-a)[0]
+        grid = np.linspace(0.,2.,161)
+        ties = [brentq(w_delta,*bracket,xtol=2e-12)
+                for bracket in _sign_brackets(grid,[w_delta(t) for t in grid],1e-8)]
+        origins = np.unique(np.clip(np.r_[np.linspace(0.,rebound,19),
+                                         (np.r_[-.035,-.012,-.003,0.,.003,.012,.035][None,:]+
+                                          np.array(ties+[rebound])[:,None]).ravel()],0.,rebound+.04))
+        scanned = []
+        counts = Counter()
+        for start in origins:
+            z = base.at(start)
+            x = sigmoid(z)
+            if np.min(np.minimum(x,1.-x))<1e-5:
+                continue
+            w = rho*f(z)-a
+            if np.min(w)<=0:
+                continue
+            duration_floor = .001/rho
+            end_times = np.unique(np.r_[start+np.geomspace(duration_floor,2.-start,26),
+                                        np.linspace(start+duration_floor,2.,26), rebound+np.array([-.01,0.,.01])])
+            end_times = end_times[(end_times>=start+duration_floor)&(end_times<=2.)]
+            restarted = solve_flow(rho,a,z,2.-start,AUTO,sensitivities=True,dense_output=True)
+            for end in end_times:
+                dt = end-start
+                w_end = rho*restarted.f_at(dt)-a
+                K = restarted.sensitivity_at(dt)[:,1:]
+                H = np.linalg.solve(K/dt,w_end)
+                counts["scanned"] += 1
+                counts["positive_excess"] += max(H)/max(w)>1.+1e-8
+                scanned.append({"start":start,"end":end,"duration":dt,"max_relative_excess":max(H)/max(w)-1.,
+                                "w_at_start":w,"H":H})
+
+        emit({"stage":"restart-growth-summary","rho":rho,"speed_ties":ties,"origins_checked":len(origins),
+              "counts":dict(counts)})
+        finalists = {}
+        for label, accept in (
+            ("any",lambda q:True),
+            ("duration-at-least-.1",lambda q:q["duration"]>=.1),
+            ("straddles-old-rebound",lambda q:q["start"]<rebound<q["end"]),
+            ("near-instantaneous-tie",lambda q:any(abs(q["start"]-t)<.0031 for t in ties)),
+            ("exact-instantaneous-tie",lambda q:any(abs(q["start"]-t)<1e-9 for t in ties)),
+        ):
+            eligible = [row for row in scanned if accept(row)]
+            if eligible:
+                winner = max(eligible,key=lambda q:q["max_relative_excess"])
+                finalists.setdefault((winner["start"],winner["end"]),(winner,[]))[1].append(label)
+        for (start,end), (scout,labels) in finalists.items():
+            dt = end-start
+            for settings in SETTINGS:
+                if start:
+                    path = solve_flow(rho,a,logit(x0),start,settings)
+                    start_z = path.z
+                else:
+                    start_z = logit(x0)
+                r_new, a_new = rho*dt,a*dt
+                w_new = r_new*f(start_z)-a_new
+                normalized = solve_flow(r_new,a_new,start_z,1.,settings,sensitivities=True)
+                H = r_new*branch_derivative(normalized)-a_new
+                physical = _physical_operator(r_new,a_new,sigmoid(start_z),settings,np.linspace(0.,1.,20))
+                emit({"stage":"restart-growth-replay","labels":labels,"method":settings.method,"rho":rho,
+                      "scout":scout,"normalized_rho":r_new,"normalized_alpha":a_new,"start":sigmoid(start_z),
+                      "end":sigmoid(normalized.z),"relative_H_margin":max(H)/max(w_new)-1.,
+                      "physical_relative_H_margin":max(physical["B"]@w_new)/max(w_new)-1. if physical["reported"] else None,
+                      "M":max(w_new),"H":H})
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case",action="append",default=[],help="exact AttackCase JSON")
@@ -358,18 +722,44 @@ def main():
     parser.add_argument("--replay",type=int,default=2)
     parser.add_argument("--seed",type=int,default=20261231)
     parser.add_argument("--two-phase-control",action="store_true")
+    parser.add_argument("--terminal-decomposition",action="store_true")
+    parser.add_argument("--variance-swap-controls",action="store_true")
+    parser.add_argument("--growth-rows",action="store_true")
+    parser.add_argument("--growth-restarts",action="store_true")
+    parser.add_argument("--growth-horizon",type=float,default=1.,choices=(1.,2.))
     parser.add_argument("--tie-control",action="store_true",
                         help="use r=.8 and alpha1[1]=0 with equal positive initial logit speeds")
     parser.add_argument("--optimize",action="store_true")
     parser.add_argument("--optimize-starts",type=int,default=2,help="starts for each objective and sector")
     parser.add_argument("--optimize-steps",type=int,default=10,help="steps per start")
     args=parser.parse_args()
+    if args.variance_swap_controls:
+        variance_swap_controls()
+        return
+    if args.terminal_decomposition:
+        seed = AttackCase("T26-slow-node-speeds-up",.1,.101,(-2.,-.1),(.45,.55),1.)
+        swapped = seed._replace(name=seed.name+"-swapped",alpha1=seed.alpha1[::-1],u0=seed.u0[::-1])
+        cases = [AttackCase(**json.loads(raw)) for raw in args.case] if args.case else [
+            seed, swapped, CONTROLS[-2]]
+        for case in cases:
+            for settings in SETTINGS:
+                emit(terminal_decomposition(case,settings))
+        return
     if args.two_phase_control:
         two_phase_control()
         return
     if not (0<=args.count<=3000 and 0<=args.ties<=100 and 1<=args.replay<=6
             and 1<=args.optimize_starts<=3 and 1<=args.optimize_steps<=100):
         parser.error("invalid bounded search size")
+    if args.growth_restarts:
+        restart_growth_bounds()
+        return
+    if args.growth_rows:
+        selected = ([AttackCase(**json.loads(raw)) for raw in args.case] if args.case
+                    else growth_row_controls(args.seed,args.count,args.ties,
+                        (args.optimize_starts,args.optimize_steps) if args.optimize else None))
+        run_growth_rows(selected,args.replay,args.growth_horizon)
+        return
     cases=([AttackCase(**json.loads(raw)) for raw in args.case] if args.case else designs(args.seed,args.count,args.ties))
     if args.tie_control:
         r, x = .8, (.95,.995)
