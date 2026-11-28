@@ -113,3 +113,20 @@ For $0 < \rho_1 < \rho_2$, test:
 ## 6. Codex Falsifier Log
 
 *(Codex: append dated entries below with exact worst-case witness parameters `(rho1, rho2, alpha1, alpha2, u0, tau)`, numerical tolerances/integrator settings, and PASS / FALSIFIED verdicts for each of `C0`–`C5`, plus any unexpected invariants spotted.)*
+
+### 2026-11-28 — Track B counterexample to all three proposed pairings
+
+**C1, C2a and C2b are FALSIFIED on the same admissible two-scan match.** Use
+`(rho1,rho2,alpha1,u0,tau)=(0.24,0.27,(-0.15,-4.4),(0.1,0.25),22)`.
+Here and below the exact specification of the second parameter vector is the
+unique solution of the two scan-2 logit shooting equations for the displayed
+inputs. The printed coordinates are numerical approximations to that root.
+
+| Refit and continuation | Fitted alpha2 | Max scan-2 logit defect | I1 | I2a (at v) | I2b (at u) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| DOP853, relative/absolute tolerances `1e-12/1e-14` | (−0.13389013827835466, −4.510990912281638) | 0 in binary64 | −7.42749107788536e−6 | −4.35217762861787e−9 | −1.12459577433536e−8 |
+| Radau, `1e-13/1e-15` | (−0.13389013827835383, −4.510990912281627) | 7.99e−15 | −7.42749107788593e−6 | −4.35217762862002e−9 | −1.12459577433552e−8 |
+
+The normalized scan-3 residual is 0.0001754586960248. The independent Radau
+continuation from the original initial states gives scan-3 logit differences
+(−0.24223008438775, −0.15451990719860). This witness leaves C0 open.
