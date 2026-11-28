@@ -12,7 +12,7 @@ from scipy.optimize import brentq, minimize_scalar
 
 from falsify_k2_cases import AttackCase
 from falsify_k2_flow import (
-    NumericalError, SolverSettings, f, logit, sigmoid_difference, solve_flow, solve_pair_tail,
+    NumericalError, SolverSettings, f, logit, sigmoid, sigmoid_difference, solve_flow, solve_pair_tail,
 )
 from falsify_k2_level_continuation import Q_FLOOR, Q_SLOPE_FLOOR, _sign_brackets
 from falsify_k2_two_interval import paired_sample, shoot
@@ -20,7 +20,7 @@ from falsify_k2_two_rho import emit
 from falsify_k2_work_slope import _event, _negative, _regime_facts, _slope_metrics, _usable
 
 SCOUT = SolverSettings(1e-12, 1e-14, "auto")
-REPLAYS = (SCOUT, SolverSettings(1e-13, 1e-15, "Radau"))
+REPLAYS = (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15, "Radau"))
 FAILURES = (NumericalError, ArithmeticError, ValueError, np.linalg.LinAlgError)
 LAPLACIAN = np.array([[1., -1.], [-1., 1.]])
 
@@ -189,6 +189,8 @@ def scout(item, horizon, samples):
         margins = [float(measure(t)["Q"]) for t in edge]
         try:
             event = _event(case, measure, edge)
+            z,zv,gap = paired_sample(pair,event["tau"])
+            event.update(state_gap=gap, u3=sigmoid(z), v3=sigmoid(zv))
         except FAILURES as error:
             event = {"resolved": False, "error": str(error)}
         brackets.append({"bracket": edge, "Q_bracket": margins, "event": event})
@@ -228,7 +230,11 @@ def replay(item, row):
                 margins = [float(measure(left)["Q"]),float(measure(right)["Q"])]
                 checked = {"bracket":[left,right], "Q_bracket":margins}
                 if min(margins)<0<max(margins):
-                    checked["event"] = _event(case,measure,(left,right))
+                    event = _event(case,measure,(left,right))
+                    t = 1+event["tau"]
+                    z,zv = u.at(t),v.at(t)
+                    event.update(state_gap=sigmoid_difference(zv,z), u3=sigmoid(z), v3=sigmoid(zv))
+                    checked["event"] = event
                 events.append(checked)
             out.append({"requested_method":config.method,"actual_methods":[u.method,v.method],
                         "rtol":config.rtol,"atol":config.atol, "alpha2":shot.alpha,

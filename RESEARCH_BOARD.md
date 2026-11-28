@@ -585,3 +585,26 @@ python scripts/falsify_k2_regime_a.py --count 192 --seed 20261129 --samples 224 
 python scripts/falsify_k2_work_slope.py --regime-input /tmp/k2-regime-a.jsonl --horizon 36 --samples 144 --de-generations 6 --de-seeds 3 --de-popsize 4
 python scripts/falsify_k2_predecessor.py --seed 20261130 --random-count 220 --horizon 22 --samples 110 --continue-count 5 --connect-count 4
 ```
+
+### 2026-11-28 — Signed work also returns with mixed growth and two stable interior equilibria
+
+**FALSIFIED** for the narrower conjecture that $Q(t)>0$ after scan 2 when both flows have stable interior equilibria, both components of $\delta=(\rho_1/\rho_2)\alpha_2-\alpha_1$ have the same strict sign, and both scan-2 logit velocities point against $\delta$ coordinatewise. The first negative return occurs well beyond the previous search horizon of 36.
+
+Take $\rho_1=0.0025$, $\rho_2=0.0077$, $u(0)=(0.05,0.18)$ and $\alpha_1=(6,-1.001(6\rho_1)/(6+\rho_1))$. Fit $\alpha_2$ to match scan 2 exactly. DOP853 gives $(6.015528072033338,-0.014176509058965508)$ and Radau gives $(6.015528072033342,-0.014176509058965643)$. The normalized growth differences are $(-4.04690647012,-0.002101304956)$. The largest physical Jacobian eigenvalues at the two interior equilibria are $-2.498958\,10^{-6}$ and $-0.00648634197$. At elapsed time $312.65287321$, $Q=-3.942035263\,10^{-6}$ and $Q/(\|\overline D\|\,\|v-u\|)=-0.1093786437$.
+
+| Later signed-work equality | $\tau$, DOP853 | $\tau$, Radau | $Q$ at bracket endpoints | $Q'$ | $\|v-u\|_2$ |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Downward | 199.3702906894899 | 199.37029068947865 | $(+2.78718645\,10^{-7},-1.45682905\,10^{-6})$ | $-2.54836972\,10^{-7}$ | 0.0613723814 |
+| Upward | 339.47894199973393 | 339.4789419998356 | $(-2.07562957\,10^{-6},+7.11012303\,10^{-7})$ | $+1.68094166\,10^{-7}$ | 0.002561590317 |
+
+The elapsed-time brackets are $[198.28839491270713,205.45454545454547]$ and $[326.3636363636364,343.6363636363636]$. At the minimum of the sampled and refined normalized work, $\tau=312.65287321008753$, the two original-IVP checks give raw $Q$ values $-3.942035262979908\,10^{-6}$ and $-3.942035262983287\,10^{-6}$.
+
+Both solvers integrated each original initial-value problem to the later scan using independently refitted growth rates. Relative/absolute tolerances were $10^{-12}/10^{-14}$ and $10^{-13}/10^{-15}$, respectively. Their scan-2 logit defects were $3.97\,10^{-13}$ and $5.33\,10^{-14}$. The upward occupancy gap is $(-0.000413884230,+0.002527932910)$. Here $J_u=-6.2956359851\,10^{-6}$ and $J_v=-6.1987266106\,10^{-6}$, so the exact slope test survives this witness. Let $\nabla\Phi_j=F_j$ and $E_j=\Phi_j(v)-\Phi_j(u)$. Both separate potential gaps are $+9.514417696\,10^{-7}$ at the upward return. **C0 remains open.**
+
+The original positive-growth witness also reproduces the full alternation of signed level crossings expected of three transverse matches. DOP853 and Radau give a downward crossing *within the first scan interval* at $t=0.639301760635$, with $Q'=-2.7642753985\,10^{-5}$ and physical gap $0.0018449193182$. The slopes at the common states $t=0,1$ are $+6.0116331752\,10^{-6}$ and $+1.4230589481\,10^{-5}$. Together with the previously reported later downward and upward crossings, this gives five alternating crossings on the same pair, counting the starting level with its outward slope.
+
+```sh
+python scripts/falsify_k2_work_threshold.py --count 1 --horizon 1000 --samples 112 --verify 1
+python scripts/falsify_k2_two_interval.py split --only level-return --bracket 0.001 0.999 --method DOP853
+python scripts/falsify_k2_two_interval.py split --only level-return --bracket 0.001 0.999 --method Radau --rtol 1e-13 --atol 1e-15
+```
