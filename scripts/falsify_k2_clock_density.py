@@ -274,6 +274,14 @@ def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, scout_rati
                             "boundary_correction": boundary, "corrected_lag": float(lag),
                             "lag_defect": float(lag-event["clock_lag"]), "quadrature_error": float(error),
                             "decomposition_error_at_minimum": t17_minimum["t17_direct_density_identity_defect"]}
+        if t17_roots:
+            cuts = [x_return, *(root["x1"] for root in t17_roots), x_top]
+            signed = []
+            for lo,hi in zip(cuts,cuts[1:]):
+                work, err = quad_vec(lambda q:density(q)["t17_density"],lo,hi,epsabs=1e-14,epsrel=2e-11)
+                signed.append({"q_interval":[lo,hi],"integral":float(work),"quadrature_error":float(err)})
+            row["t17_clock"].update(signed_pieces=signed, positive_part=sum(max(0.,part["integral"]) for part in signed),
+                                    negative_part=sum(min(0.,part["integral"]) for part in signed))
     if scout_x is not None and x_return < scout_x < x_top:
         row["same_scout_coordinate"] = density(scout_x)
     if scout_t17_x is not None and x_return < scout_t17_x < x_top:

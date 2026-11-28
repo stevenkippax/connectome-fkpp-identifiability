@@ -1065,3 +1065,28 @@ The largest $A$ was 0.42192762555 in both DOP853 and Radau. Use $(r,s)=(0.019171
 python -B scripts/falsify_k2_density_boundary.py --seed 20261223 --count 268 --tune 118 --samples 68 --finalists 1 --horizon 10
 python -B scripts/falsify_k2_density_boundary.py --directed-only --samples 76 --finalists 1 --horizon 10
 ```
+
+### 2026-11-28 — Negative signed clock density on a genuine positive-gap loop
+
+**FALSIFIED for the pointwise inequality $N>0$ proposed as a route to C0 (T17/T20).** This supersedes the earlier finite-search PASS for the sign of the constant-weight numerator. The weighted integral over the entire loop was positive. The signed-work equality on the two original scan intervals was independently falsified as an obstruction in the earlier “Signed work on two consecutive intervals” entry.
+
+Use the exact decimals $(r,s)=(0.012,0.013)$, $\alpha_1=(-1.95,1.95)$ and $u(0)=(0.86,0.99684)$. The unique scan-2 shot is $\alpha_2=(-1.95148870562471116272869103476614,2.11976463175522819489805560655247)$ to the displayed precision. In the original node order the shared scan-2 state is $(0.47081273159405,0.99758419517964)$, $\delta=(0.148625810193,0.006705813928)$, $g(x_2)=(+0.0006255848574,-0.0488155771753)$, $p_0-p_1=+0.24673813$ and $W_A(x_2)=+0.0871133972$. Both trajectories decrease after scan 2. At common node-1 occupancy $q=0.9951$ the rival lies strictly to the right of the base. Its node-0 displacement is $y=+0.00513967698883429$. The same coordinate is reached at different elapsed times $1.25216251554446$ and $1.21601635865659$.
+
+| Original integrations at fixed $q=0.9951$ | $A$ | Signed numerator $N$ | Full-loop lag $T_v-T_u$ |
+| --- | ---: | ---: | ---: |
+| DOP853, $10^{-12}/10^{-14}$ | 1.126637752799 | $-0.00002579581422736$ | +0.363831168252 |
+| Radau, $10^{-13}/10^{-15}$ | 1.126637752909 | $-0.00002579581425417$ | +0.363831168778 |
+| Physical Taylor, 32 and 48 decimal digits | 1.126637752908 | $-0.00002579581425403$ | +0.363831168775 |
+
+At this fixed coordinate $g_0(v)=+0.0105244232218427$. The two terms in $N$ are $+0.000203697662519233$ and $-0.000229493476773261$. Direct substitution of the four logit velocities reproduces their sum. The original physical trajectories later reach the same state $(0.00711076128107757,0.99392603261213673)$ at **different clocks**, $T_u=3.49657920379950$ and $T_v=3.86041037257469$. On the two sides of this geometric intersection the physical node-0 phase gaps are $+9.65652\,10^{-6}$ and $-8.54039\,10^{-6}$. These numbers use elapsed times from scan 2.
+
+Radau brackets two numerator zeros, $q=0.99456504868910$ and $q=0.99608309351384$, within the loop. Integrating the signed density on the negative interval gives $-0.00037347343345$. The positive intervals contribute $+0.36420464221$ in total. The resulting signed integral reproduces the measured arrival-time difference within $1.3\,10^{-12}$. **C0 remains open.** Any argument using this identity now has to control the integral or use another quantity.
+
+**FALSIFIED also for pointwise positivity of the limiting numerator $\widehat N$ (T22).** Keep $\alpha_1$ and $u(0)$ above, change the base diffusion to $r=0.0126$ and let $s\downarrow r$ along the scan-2 fit. The constrained sensitivity has a positive-gap return at elapsed 3.336749699239 / 3.336749699242. Near $q=0.9949597359$ the two original variational solves give $\widehat A=1.08930213405$ and $\widehat N=-19.20610$. The signed integral and the independent projection $-F\cdot y/\|F\|^2$ both give a positive lag coefficient of 190.44044211. The four seeded optimizer populations initially peaked at $\widehat A=0.9944991473$ on 168 qualifying evaluations. Perturbing the growth and diffusion and then rounding produced the two counterexamples above. A separate small finite increment $10^{-5}$ also gave $A=1.001956379989$ and $N=-3.92012767095\,10^{-11}$ on the physical Taylor checker's default input.
+
+```sh
+python -B scripts/falsify_k2_transverse_density.py --generations 5 --samples 88 --replay 3
+python -B scripts/falsify_k2_transverse_density.py --case '{"rho1":0.012,"alpha1":[-1.95,1.95],"u0":[0.86,0.99684],"tau":10}' --eta .001 --q .9951 --samples 168
+python -B scripts/falsify_k2_transverse_density.py --case '{"rho1":0.0126,"alpha1":[-1.95,1.95],"u0":[0.86,0.99684],"tau":10}' --eta .0001 .00001 --q .99496 --samples 132
+python -B scripts/falsify_k2_density_precision.py --case '{"rho1":0.012,"rho2":0.013,"alpha1":[-1.95,1.95],"u0":[0.86,0.99684]}' --q .9951 --clocks 3.4965792033 3.86041037156 --digits 32 48
+```
