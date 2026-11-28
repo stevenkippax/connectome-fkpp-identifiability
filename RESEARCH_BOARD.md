@@ -130,3 +130,107 @@ inputs. The printed coordinates are numerical approximations to that root.
 The normalized scan-3 residual is 0.0001754586960248. The independent Radau
 continuation from the original initial states gives scan-3 logit differences
 (−0.24223008438775, −0.15451990719860). This witness leaves C0 open.
+
+### 2026-11-28 — Full falsification run
+
+**PASS** means the specified search found no counterexample. The zero-count
+statements below concern sign-bracketed crossings. Tangencies, crossings
+between mesh points and behavior beyond the last integration time remain open.
+
+| Candidate | Verdict | Reproducible margin or obstruction |
+| --- | --- | --- |
+| C0, three-scan injectivity | **PASS** | `boundary-saturation` gave the smallest resolved $R_3$. Its base-10 logarithm was −21722.01876561534 and −21722.01876561550 on independent refits. Both scan-3 logit differences were positive, approximately (0.0182975924, 0.0205200759). |
+| C1, $I_1>0$ | **FALSIFIED** | `pairing` gave −7.42749108e−6. The two-method results appear above. |
+| C2a, $I_{2a}>0$ | **FALSIFIED** | `pairing` gave −4.35217763e−9 using $f(v)$. |
+| C2b, $I_{2b}>0$ | **FALSIFIED** | `pairing` gave −1.12459577e−8 using $f(u)$. There is also a finite pair with opposite signs for $I_{2a}$ and $I_{2b}$, recorded below. |
+| C3a, nonzero scan-2 velocity jump | **PASS** | The smallest resolved norm was $2.91647412\times10^{-869}$ on the stiff complementary match. |
+| C3b, nonzero constrained velocity derivative at scan 2 | **PASS** | The same match gave $2.91939010\times10^{-866}$. |
+| C4a, exclusion of interior coordinate zeros | **FALSIFIED** | On `triple-forcing`, $v_1-u_1$ and $y_1$ each cross twice inside $(0,1)$. On `pairing`, they cross again after scan 2 at separate times. Their post-scan vector-zero searches **PASS**. |
+| C4b, monotone or at-most-one-change forcing | **FALSIFIED** | Three sign changes in $g_1$ on `triple-forcing`, three in $g_0$ after swapping nodes, and two in $g_0-g_1$ on `forcing-contrast`. These were also the largest counts observed when every forcing was followed to $t=1001$. |
+| C5a, fixed coordinate ordering or obligatory coordinatewise reversal at the first two matches | **FALSIFIED** | Both jumps decrease on `parallel-jump` and increase on its reflection. On `asymmetric` the second coordinate stays negative at both scans. The projected jump below stayed strictly negative. The literal conditional involving three exact matches had no qualifying witness. |
+| C5b, one fixed sign for the spread difference or either signed node area | **FALSIFIED** | The spread changes sign across `asymmetric` and `parallel-jump`. Both node areas change sign under reflection. A different signed integral was strictly positive in every matched run. |
+
+#### Witness parameters
+
+The cases use $w=1$ and scan times $(0,1,1+\tau)$. Pass a selector to `replay --only` to refit its second rate vector. Values below are tightened fits unless the arbitrary-precision check is specified. The exact root convention from the pairing table applies throughout.
+
+| Selector | $(\rho_1,\rho_2)$ | $\alpha_1$ | $\alpha_2$ | $u(0)$ | $\tau$ |
+| --- | --- | --- | --- | --- | ---: |
+| `pairing` | (0.24, 0.27) | (−0.15, −4.4) | (−0.13389013827835383, −4.510990912281627) | (0.1, 0.25) | 22 |
+| `opt-best-I2b` (DE finalists) | (0.03511403391037206, 0.9573640390954575) | (−0.27135385707212945, −3.9819110480068565) | (0.16377016804494204, −5.625767460362127) | (0.2938388857747444, 0.7106296168222452) | 11.125911078866638 |
+| `boundary-saturation` | (0.1, 0.101) | (49.95, 49.99) | (49.949655278290635, 49.99051321090476) | (0.3, 0.4) | 1000 |
+| `symmetric` mode, stiff case | (999.999, 1000) | (0, 0) | $(b,-b)$, $b=-8.2531652076284215026911521371998925\times10^{-869}$ | (0.3, 0.7) | 1 |
+| `triple-forcing` | (0.0025, 0.0035) | (11.2, 6.7) | (11.25610966233128, 6.699005538259422) | (0.8, 0.575) | 0.34 |
+| `triple-forcing-swapped` | (0.0025, 0.0035) | (6.7, 11.2) | (6.699005538259415, 11.256109662331284) | (0.575, 0.8) | 0.34 |
+| `forcing-contrast` | (100, 100.1) | (38, −44) | (38.0381601457794, −44.04384026782024) | (0.22, 0.65) | 0.001 |
+| `asymmetric` | (0.31, 1.07) | (2.2, −0.7) | (5.284655523211965, −3.355539892742306) | (0.64, 0.19) | 0.65 |
+| `parallel-jump` | (0.2, 0.5) | (0.75, −0.28) | (1.5073323842454218, −1.1288146173694547) | (0.7, 0.2) | 0.7 |
+| `parallel-reflected` | (0.2, 0.5) | (−0.75, 0.28) | (−1.5073323842454263, 1.1288146173694644) | (0.3, 0.8) | 0.7 |
+| `near-exclusion-uniform` | (0.31, 0.311) | (0.6, 0.6) | (0.5999999999653556, 0.6000000000346442) | (0.5, 0.500000012) | 0.001 |
+
+On `opt-best-I2b`, the DOP853 and Radau fits had scan-2 logit defects of $4.45\times10^{-16}$ and $6.22\times10^{-15}$ or less. In the same order, $I_{2b}$ was −0.001374947514501171 and −0.001374947514501205. Both replays gave $I_1=+0.297020674138$ and $I_{2a}=+0.00315944017791$. The sign of one finite pairing can therefore differ from the other at the same state pair and time.
+
+#### Third-scan and transversality near-misses
+
+On `boundary-saturation`, $R_3\simeq9.5771\times10^{-21723}$. Directly subtracting binary64 occupancies gives zero. The first method used DOP853 for the shot and Radau for the long tail at `1e-12/1e-14`. The second used Radau throughout at `1e-13/1e-15`. Their scan-2 logit defects were $2.14\times10^{-14}$ and $7.82\times10^{-14}$ or less. Independent continuations from the original initial conditions reproduced both scan-3 logit differences within $7\times10^{-12}$ of the paired restart.
+
+The stiff complementary witness relaxes toward an interior state and has initial speed $\sqrt{2}\,(0.4)(999.999)$. Refitting the scalar response $d(t)=d(0)e^{-2\rho t}+a q(t)$, where $d=u_0-1/2$, gives the following positive distances. The signed first-coordinate scan-3 residual is $-1.03164565095355\times10^{-872}$.
+
+| Check | $R_3$ | $\lVert\Delta\dot u(1)\rVert_2$ | $\lVert\dot y(1)\rVert_2$ |
+| --- | ---: | ---: | ---: |
+| Scaled DOP853, `1e-12/1e-14` | 2.57911670321343e−872 | 2.91647411186417e−869 | 2.91939010188143e−866 |
+| Scaled Radau, `1e-13/1e-15` | 2.57911670650059e−872 | 2.91647411555873e−869 | 2.91939010189235e−866 |
+| Closed complementary flow, 1800 and 2000 decimal digits | 2.57911670650059e−872 | 2.91647411555873e−869 | 2.91939010189235e−866 |
+
+The scalar ODE retains the exponential scale in arbitrary precision outside its double-precision $q$ solve. The term lost to rate underflow inside that solve is bounded by $4.13\times10^{-873}$. The independent closed-form shots agreed to 45 reported digits.
+
+#### Crossing and integral measurements
+
+- **C4a.** On `triple-forcing`, the two $Δu_1$ crossings occur at approximately 0.227399 and 0.632117. The two $y_1$ crossings occur at 0.244447 and 0.537974. At times (0.18, 0.38, 0.75), both integrators give $Δu_1=(-1.00384\times10^{-7},+3.79651\times10^{-8},-9.6838\times10^{-10})$ and $y_1=(-1.18450\times10^{-4},+2.35640\times10^{-5},-1.93554\times10^{-6})$ to the precision shown. On `pairing` the post-scan crossings are 8.740311 and 8.977511, respectively, in both replays. The largest observed per-coordinate counts were **2 before and 1 after** scan 2 for each kind of difference. Neither joint vector met the local root-search criterion in the guarded interior.
+- **C4b.** On `triple-forcing`, $g_1$ has signs $(−,+,−,+)$ at $t=(0.03,0.18,0.50,0.95)$ with values $(−0.0346196,+0.0101370,−0.00560220,+0.00247785)$ in both replays. The crossing times are 0.081840, 0.300241 and 0.794794. Swapping the nodes gives the same signs in $g_0$. On `forcing-contrast`, $g_0-g_1$ at $t=(0.04,0.15,0.9)$ takes values $(+1.307912\times10^{-3},-1.448836\times10^{-5},+2.552254\times10^{-6})$ in both replays. The two crossings are near 0.061213 and 0.627492.
+- **C5a.** Write $J_k=\Delta\dot z(t_k)$. On `parallel-jump`, $J_1=(0.04304667,0.08868538)$ and $J_2=(-0.03781880,-0.05392761)$. Reflection negates both vectors. On `asymmetric`, $J_1=(1.600281,-0.433318)$ and $J_2=(-0.551118,-0.153823)$. The cross-scan dot product is −0.815288533 in both replays, versus +6.61183e−6 and +6.61184e−6 on `forcing-contrast`.
+- **C5b.** All quantities use $v-u$ orientation. The two independent replays, with separate adaptive quadratures, gave the following values to the digits shown.
+
+| Match | $\int[(v_0-v_1)^2-(u_0-u_1)^2]\,dt$ | $\int(v_0-u_0)\,dt$ | $\int(v_1-u_1)\,dt$ |
+| --- | ---: | ---: | ---: |
+| `asymmetric` | +0.0309470535870 | +0.0295514157039 | +0.0019235538572 |
+| `parallel-jump` | −0.0006287549396 | +0.0013550535082 | +0.0019843968479 |
+| `parallel-reflected` | −0.0006287549396 | −0.0013550535082 | −0.0019843968479 |
+
+#### Quantities that kept a strict sign
+
+Write $F_j(x)=-\rho_j Lx+\alpha_j\odot p(x)$ and $D=F_2-F_1$. A signed integral involving both trajectories was **positive on all 96 accepted two-scan matches**. With all integrals taken from 0 to 1, its two evaluations were
+
+$$
+B=\int [D(u)\cdot F_2(u)-D(v)\cdot F_1(v)]\,dt
+=\int [\|D(u)\|_2^2+\|D(v)\|_2^2]\,dt .
+$$
+
+The equality uses the common endpoints and the fact that $D$ is a gradient, so its line integral is the same on both paths. This yields nonnegativity directly and strict positivity whenever either path visits a point with $D\ne0$. On `pairing`, both expressions give $1.75228197995\times10^{-4}$. The smallest value was on `near-exclusion-uniform`, where the direct integral was $1.00412781\times10^{-23}$ with DOP853 and $1.00412860\times10^{-23}$ with Radau. The largest relative disagreement between the signed integral and the squared expression in the 96-pair sweep was $1.26\times10^{-6}$, on that smallest case. The functional uses the first two scans.
+
+A second strict sign uses only matched endpoints. Put $\Delta f=f(u(1))-f(u(0))$. The independently computed jump differences gave
+$(J_2-J_1)\cdot\Delta f<0$ on all 96 matches. At common states the equation gives the identity
+$(J_2-J_1)\cdot\Delta f=-(\rho_2-\rho_1)\|\Delta f\|_2^2$.
+The closest measured projection to zero was $-9.83783225405\times10^{-19}$ with both solvers on `near-exclusion-uniform`. The right-hand side was $-9.83786538355\times10^{-19}$.
+
+For a single admissible trajectory there is also an exact strict sign. The potential
+$V(x)=\rho(x_0-x_1)^2/2-\sum_i\alpha_i(x_i^2/2-x_i^3/3)$ satisfies
+$\dot V=-\|F(x)\|_2^2$. At the initial state this derivative was strictly negative on all 132 paths. The same sign follows from the measured initial speed for every accepted optimizer evaluation. The closest value to zero was $-4.84826436\times10^{-14}$. This diagnostic also covers the base trajectories whose bounded second shot failed.
+
+#### Search coverage and reproduction
+
+- Seed **20261128**. The main differential-evolution search ran two independent populations for each of six objectives in a moderate state-coordinate chart. It scored 3,087 of 3,780 evaluations using DOP853 at `1e-12/1e-14`. Its objectives were the three angular pairing margins, normalized $R_3$, and both normalized jump norms. A small-state linear model supplied additional long-tail seeds for nonlinear replay.
+- A separate least-squares search used six starts for each of the vector residuals $\Delta u(1+\tau)$, $\Delta\dot u(1)$, $\dot y(1)$ and $y(1+\tau)$. It made 2,285 objective evaluations across those 24 searches, including finite-difference steps. In this supplemental search the initial speed was at least 0.025, the initial heterogeneity measure at least 0.12, and the observed scan-2 and scan-3 wall distance at least 0.02 for a point to qualify. The smallest admissible **raw vector norms** were $1.25420\times10^{-4}$, $3.50271\times10^{-4}$, $2.71473\times10^{-4}$ and $9.88566\times10^{-5}$, respectively. No admissible vector reached the $10^{-8}$ replay threshold.
+- The full-box sweep followed **132 base trajectories** covering 47 fixed cases, 60 stratified samples, nine targeted witnesses or corners and 16 optimizer finalists. There were **96 accepted finite matches**, with 58 detected base-trajectory rank reversals across the 132 cases. The remaining 36 bounded shooting attempts reached a rate boundary with a scan-2 defect above tolerance. They contribute single-trajectory data only. The sweep included the $10^{-3}$ diffusion gap near both ends of the box, ratios $10^3$ and $10^6$, $\alpha$ components of both signs up to magnitude 50, initial occupancy boundaries $10^{-5}$ and $1-10^{-5}$, and $\tau$ from $10^{-3}$ to $10^3$. All cases passed both requested initial exclusion filters. A separate forcing survey extended every case to $t=1001$.
+- The logit solver keeps the within-trajectory logit gap as a state. It differentiates the scan-2 shooting equations and restarts constrained sensitivities and paired differences from the matched scan. Witness replays also integrate both original initial-value problems to scan 3. A raw floating-point zero at an occupancy wall, a fitted parameter at its bound with a missed second scan, or a small product near cancellation was never sufficient for a falsification. For example, on the single-trajectory complementary low-wall corner the forcing was at the cancellation floor under the two solvers. Its pairing magnitude was unresolved.
+- The broad runs used the public branch in an ephemeral Binder CPU runtime with Python 3.10.22, NumPy 2.2.2 and SciPy 1.15.3. Independent local replays used SciPy 1.15.3 and NumPy 2.1.3. Install NumPy, SciPy and mpmath to reproduce. From the repository root, run the following commands. JSONL includes both solver defects and signed measurements. Add repeated `--only` selectors from the witness table for further replays.
+
+```sh
+python scripts/falsify_k2_two_rho.py search --generations 8 --population 5 > /tmp/k2-de.jsonl
+python scripts/falsify_k2_two_rho.py roots
+python scripts/falsify_k2_two_rho.py sweep --finalists /tmp/k2-de.jsonl
+python scripts/falsify_k2_two_rho.py horizons --finalists /tmp/k2-de.jsonl
+python scripts/falsify_k2_two_rho.py replay --only pairing --only triple-forcing --method DOP853
+python scripts/falsify_k2_two_rho.py replay --only pairing --only triple-forcing --method Radau --rtol 1e-13 --atol 1e-15
+python scripts/falsify_k2_two_rho.py symmetric
+```
