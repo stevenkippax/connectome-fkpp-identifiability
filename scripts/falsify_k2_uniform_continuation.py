@@ -33,22 +33,22 @@ def _sign(value, floor):
     return 1 if value > floor else -1 if value < -floor else 0
 
 
-def roots(A, c, center, radius, *, method="DOP853", rtol=1e-12, slope_sign=None, samples=5):
+def _root_window(evaluate, c, center, radius, parameter, slope_sign, samples):
     cache = {}
 
-    def at(b):
-        if b not in cache:
-            cache[b] = shoot_and_compare(_R, _S, A, b, _TAU, start=_start(c), rtol=rtol, method=method)
-        return cache[b]
+    def at(knob):
+        if knob not in cache:
+            cache[knob] = evaluate(knob)
+        return cache[knob]
 
-    def contrast(b):
-        return at(b)["scan3_contrast_gap"]
+    def contrast(knob):
+        return at(knob)["scan3_contrast_gap"]
 
     result = []
     last = None
-    for b in np.linspace(center-radius, center+radius, samples).tolist():
+    for knob in np.linspace(center-radius, center+radius, samples).tolist():
         try:
-            value = contrast(b)
+            value = contrast(knob)
         except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError):
             last = None
             continue
@@ -56,21 +56,35 @@ def roots(A, c, center, radius, *, method="DOP853", rtol=1e-12, slope_sign=None,
             continue
         if last is not None and value*last[1] < 0.:
             try:
-                root = brentq(contrast, last[0], b, xtol=8e-13, rtol=9e-16)
+                root = brentq(contrast, last[0], knob, xtol=8e-13, rtol=9e-16)
                 row = at(root)
-                step = min(.0003, max(2e-6, .025*(b-last[0])))
+                step = min(.0003, max(2e-6, .025*(knob-last[0])))
                 slope = (contrast(root+step)-contrast(root-step))/(2.*step)
             except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError):
-                last = b, value
+                last = knob, value
                 continue
             if (slope_sign is None or slope*slope_sign > 0.) and abs(slope) > 1e-12:
-                result.append({**row, "c": c, "m0": _MEAN, "b_bracket": [last[0], b],
-                               "contrast_bracket_values": [last[1], value], "contrast_slope_b": slope,
-                               "A_offset": A-row["stationary_A"], "b_offset": root-row["stationary_b"],
+                result.append({**row, "c": c, "m0": _MEAN, f"{parameter}_bracket": [last[0], knob],
+                               "contrast_bracket_values": [last[1], value], f"contrast_slope_{parameter}": slope,
+                               "A_offset": row["A"]-row["stationary_A"], "b_offset": row["b"]-row["stationary_b"],
                                "mean_sign": _sign(row["scan3_mean_gap"], _MEAN_FLOOR),
                                "stationary": bool(row["initial_speed"] <= 1e-8)})
-        last = b, value
-    return sorted(result, key=lambda row: abs(row["b"]-center))
+        last = knob, value
+    return sorted(result, key=lambda row: abs(row[parameter]-center))
+
+
+def roots(A, c, center, radius, *, method="DOP853", rtol=1e-12, slope_sign=None, samples=5):
+    def evaluate(b):
+        return shoot_and_compare(_R, _S, A, b, _TAU, start=_start(c), rtol=rtol, method=method)
+
+    return _root_window(evaluate, c, center, radius, "b", slope_sign, samples)
+
+
+def inverse_roots(b, center, radius, *, method="DOP853", rtol=1e-12, slope_sign=None, samples=5):
+    def evaluate(A):
+        return shoot_and_compare(_R, _S, A, b, _TAU, start=_START, rtol=rtol, method=method)
+
+    return _root_window(evaluate, _C0, center, radius, "A", slope_sign, samples)
 
 
 def _nearby(A, c, previous, predicted=None, *, method="DOP853", rtol=1e-12):
@@ -108,7 +122,102 @@ def _independent_refit(point, method):
     return {**chosen, "verification_method": method, "ordinary_unreset": _ordinary_replay(chosen, method)}
 
 
-def _refine_lead(mapping, left, right, emit):
+def _inverse_at(b, anchor, *, method="DOP853", rtol=1e-12, guess=None, width=.25):
+    center = anchor["A"] if guess is None else guess
+    choices = inverse_roots(b, center, width, method=method, rtol=rtol,
+                            slope_sign=anchor.get("contrast_slope_A"))
+    return choices[0] if choices else None
+
+
+def _inverse_replay(point, method):
+    close = _inverse_at(point["b"], point, method=method, rtol=1e-13, width=.009)
+    if close is None:
+        raise NumericalError("independent A root did not resolve")
+    return {**close, "method": method, "ordinary_unreset": _ordinary_replay(close, method)}
+
+
+def _inverse_lead(left, right, safety):
+    replays = []
+    for method in ("DOP853", "Radau"):
+        try:
+            ends = [_inverse_replay(point, method) for point in (left, right)]
+            if ends[0]["mean_sign"]*ends[1]["mean_sign"] != -1:
+                raise NumericalError("independent endpoint signs disagreed")
+            cache = {point["b"]: point for point in ends}
+
+            def gap(b):
+                if b not in cache:
+                    nearest = min(cache, key=lambda value: abs(value-b))
+                    point = _inverse_at(b, cache[nearest], method=method, rtol=1e-13)
+                    if point is None or point["stationary"] or abs(point["A_offset"]) < safety:
+                        raise NumericalError("left the verified nonstationary A branch")
+                    cache[b] = point
+                return cache[b]["scan3_mean_gap"]
+
+            zero = brentq(gap, *sorted(cache), xtol=1e-11, rtol=9e-16)
+            gap(zero)
+            replays.append({"method": method, "ends": ends, "candidate": cache[zero],
+                            "ordinary_unreset": _ordinary_replay(cache[zero], method)})
+        except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+            replays.append({"method": method, "error": str(exc)})
+    return replays
+
+
+def follow_inverse(seed, target, emit, *, verify, safety):
+    point = seed
+    origin_b = seed["b"]
+    oriented = seed if seed["mean_sign"] else None
+    direction = 1. if target > origin_b else -1.
+    nominal = .18
+    step = min(nominal, abs(target-origin_b))
+    secant = None
+    accepted = failed = sign_flips = 0
+    stop = "target"
+    for _ in range(340):
+        if abs(target-point["b"]) <= 1e-12:
+            break
+        proposed = point["b"]+direction*min(step, abs(target-point["b"]))
+        center = point["A"] if secant is None else point["A"]+secant*(proposed-point["b"])
+        radius = max(.08, min(.40, .12+2.*abs(center-point["A"])))
+        trial = _inverse_at(proposed, point, guess=center, width=radius)
+        if trial is None or trial["stationary"] or abs(trial["A_offset"]) < safety:
+            failed += 1
+            if trial is None:
+                stop = "A_bracket_lost"
+            else:
+                stop = "stationary" if trial["stationary"] else "A_minus_Aeq_guard"
+            step /= 2.
+            if step < nominal/512.:
+                break
+            continue
+        accepted += 1
+        if trial["mean_sign"]:
+            if oriented is not None and oriented["mean_sign"]*trial["mean_sign"] < 0:
+                sign_flips += 1
+                emit({"kind": "inverse_mean_sign_bracket", "ends": [oriented, trial],
+                      "independent_refinement": _inverse_lead(oriented, trial, safety)})
+            oriented = trial
+        emit({"kind": "inverse_point", "target": target, **trial})
+        secant = (trial["A"]-point["A"])/(trial["b"]-point["b"])
+        point = trial
+        stop = "target"
+        step = min(nominal, 1.35*step)
+    else:
+        stop = "step_budget"
+    row = {"kind": "inverse_summary", "target": target, "accepted": accepted, "failed": failed,
+           "status": stop, "mean_sign_flips": sign_flips, "initial": seed, "last": point}
+    if verify:
+        row["independent_replays"] = []
+        for method in ("DOP853", "Radau"):
+            try:
+                row["independent_replays"].append(_inverse_replay(point, method))
+            except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                row["independent_replays"].append({"method": method, "error": str(exc)})
+    emit(row)
+    return point, stop
+
+
+def _refine_lead(mapping, left, right):
     controls = []
     for method in ("DOP853", "Radau"):
         try:
@@ -176,7 +285,7 @@ def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size,
             if last_signed is not None and last_signed["mean_sign"]*trial["mean_sign"] < 0:
                 sign_flips += 1
                 emit({"kind": "mean_sign_bracket", "branch": label, "ends": [last_signed, trial],
-                      "independent_refinement": _refine_lead(mapping, last_signed, trial, emit)})
+                      "independent_refinement": _refine_lead(mapping, last_signed, trial)})
             last_signed = trial
         emit({"kind": "point", "branch": label, **trial})
         secant = (trial["b"]-point["b"])/(proposed-parameter)
@@ -203,10 +312,13 @@ def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("windows", "full"), default="windows")
+    parser.add_argument("--mode", choices=("windows", "full", "inverse"), default="windows")
     parser.add_argument("--near-c", type=float, default=.002)
     parser.add_argument("--A-guard", type=float, default=.005)
     parser.add_argument("--verify", action="store_true", help="tight independent anchored and unreset branch endpoint replays")
+    parser.add_argument("--b-target", type=float, action="append", help="inverse continuation target, repeatable")
+    parser.add_argument("--point", type=float, nargs=4, metavar=("A", "C", "B", "RADIUS"),
+                        help="scan one fixed (A, c) window for terminal contrast roots")
     args = parser.parse_args()
     if not 1e-5 <= args.near_c < abs(_C0) or not 0 < args.A_guard < .1:
         parser.error("use near-c between 1e-5 and the named contrast, and a positive A guard below 0.1")
@@ -214,11 +326,41 @@ def main():
     def emit(row):
         print(json.dumps(row, allow_nan=False, separators=(",", ":")), flush=True)
 
+    if args.point:
+        A, c, center, radius = args.point
+        if not all(map(math.isfinite, args.point)) or radius <= 0.:
+            parser.error("the point window must be finite with positive radius")
+        local = roots(A, c, center, radius, samples=9)
+        if not local:
+            emit({"kind": "point_window", "A": A, "c": c, "b_center": center, "roots": []})
+        for row in local:
+            replays = []
+            if args.verify:
+                for method in ("DOP853", "Radau"):
+                    try:
+                        replays.append(_independent_refit(row, method))
+                    except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                        replays.append({"method": method, "error": str(exc)})
+            emit({"kind": "point_window_root", **row, "independent_replays": replays})
+        return
+
     items = roots(-1., _C0, 2.5, .5)
     if not items:
         raise NumericalError("unable to reproduce named contrast root")
     named = current = items[0]
     emit({"kind": "seed", "branch": "named", **named})
+    if args.mode == "inverse":
+        inverse = inverse_roots(named["b"], named["A"], .06)
+        if not inverse:
+            raise NumericalError("unable to anchor the original root in the inverse chart")
+        current = inverse[0]
+        emit({"kind": "seed", "branch": "inverse", **current})
+        for target in args.b_target or (4.5, 5., 6., 8., 12., 20.):
+            current, status = follow_inverse(current, target, emit, verify=args.verify, safety=args.A_guard)
+            if status != "target":
+                break
+        emit({"kind": "summary", "mode": "inverse", "last": current})
+        return
     named_anchors = [named]
     for A in _LEVELS[1:]:
         current, status = follow(f"named-A-{A:g}", current, current["A"], A, lambda parameter: (parameter, _C0),
