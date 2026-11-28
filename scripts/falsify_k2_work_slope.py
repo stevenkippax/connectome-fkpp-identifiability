@@ -104,6 +104,44 @@ def _wall_growth(alpha, rho):
     return [float(center + contrast), float(-center + contrast)]
 
 
+def _interior_equilibrium_reports(alpha, rho, wall_growth):
+    if alpha[0] * alpha[1] >= 0:
+        return None, None
+    positive = int(alpha[1] > 0)
+    rate, inhibition = alpha[positive], -alpha[1 - positive]
+    c, product = rate / rho, rate / inhibition
+    gap_to_one, gap_to_zero = 1 + c - product, product + c - 1
+    if min(gap_to_one, gap_to_zero) <= 0:
+        return None, None
+    # If u is the positively growing state, v/u = y solves y*(c+y)=rate/inhibition.
+    # Evaluate 1-y and u=(y+c-1)/c without cancellation at their respective walls.
+    discriminant = np.hypot(c, 2 * np.sqrt(product))
+    y = 2 * product / (c + discriminant)
+    y_deficit = 2 * gap_to_one / (c + 2 + discriminant)
+    deficit = y_deficit / c
+    u = 1 - deficit if deficit <= .5 else gap_to_zero / (c * (1 + y))
+    if y_deficit < .5:
+        y = 1 - y_deficit
+    state = np.empty(2)
+    state[positive] = u
+    state[1 - positive] = u * y
+    if not np.all((0 < state) & (state < 1)):
+        return None, None
+    diagonal = alpha * (1 - 2 * state) - rho
+    eigenvalues = np.linalg.eigvalsh(np.array([[diagonal[0], rho], [rho, diagonal[1]]]))
+    spectral = float(eigenvalues[-1])
+    defect = alpha * state * (1 - state) - rho * _laplace(state)
+    slope_report = None
+    if min(wall_growth) > 1e-8:
+        slope_report = {"state": state.tolist(), "spectral_abscissa": spectral,
+                        "field_defect": float(np.linalg.norm(defect)), "stable": spectral < 0.}
+    residual = float(np.max(abs(defect)))
+    threshold_report = {"u_star": state.tolist(), "jacobian_eigenvalues": eigenvalues.tolist(),
+                        "residual": residual,
+                        "stable": bool(spectral < -1e-10 and residual < 1e-11 * (1 + np.max(abs(alpha))))}
+    return slope_report, threshold_report
+
+
 def _regime_facts(case, z1, alpha2):
     a, b = np.array(case.alpha1), np.array(alpha2)
     r, s = case.rho1, case.rho2
@@ -112,9 +150,14 @@ def _regime_facts(case, z1, alpha2):
     same_sign = bool(np.min(np.abs(delta)) > 1e-9 and delta[0] * delta[1] > 0.)
     aligned = bool(same_sign and np.max(np.sign(delta[0]) * np.r_[uvel, vvel]) < -1e-9)
     base, other = _wall_growth(a, r), _wall_growth(b, s)
+    base_interior, base_equilibrium = _interior_equilibrium_reports(a, r, base)
+    other_interior, other_equilibrium = _interior_equilibrium_reports(b, s, other)
     return {"delta": delta.tolist(), "strict_same_sign": same_sign, "strict_aligned_decreasing": aligned,
             "mixed_alpha1": bool(a[0] * a[1] < 0), "base_wall_growth": base, "v_wall_growth": other,
-            "base_interior_regime": bool(min(base) > 1e-8), "both_interior_regime": bool(min(base + other) > 1e-8),
+            "base_interior_equilibrium": base_interior, "v_interior_equilibrium": other_interior,
+            "equilibria": [base_equilibrium, other_equilibrium],
+            "base_interior_regime": bool(base_interior and base_interior["stable"]),
+            "both_interior_regime": bool(base_interior and base_interior["stable"] and other_interior and other_interior["stable"]),
             "scan2_logit_velocity_u": uvel.tolist(), "scan2_logit_velocity_v": vvel.tolist()}
 
 

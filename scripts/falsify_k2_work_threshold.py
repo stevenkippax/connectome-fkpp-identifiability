@@ -22,7 +22,6 @@ from falsify_k2_work_slope import _event, _negative, _regime_facts, _slope_metri
 SCOUT = SolverSettings(1e-12, 1e-14, "auto")
 REPLAYS = (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15, "Radau"))
 FAILURES = (NumericalError, ArithmeticError, ValueError, np.linalg.LinAlgError)
-LAPLACIAN = np.array([[1., -1.], [-1., 1.]])
 
 
 @dataclass(frozen=True)
@@ -31,6 +30,7 @@ class Design:
     epsilon: float
     wall_threshold: float
     family: str
+    check_tau: float | None = None
 
 
 def design(index, r, ratio, a, x, epsilon, family, horizon):
@@ -76,34 +76,22 @@ def designs(seed, count, horizon):
             index += 1
 
 
-def equilibrium(alpha, rho):
-    """Check the explicit mixed-growth interior equilibrium and its Jacobian."""
-    a = np.asarray(alpha, dtype=float)
-    if a[0]*a[1] >= 0:
-        return None
-    reversed_nodes = a[0]<0
-    positive, minus_k = a[::-1] if reversed_nodes else a
-    k, c = -minus_k, positive/rho
-    ratio = positive/k
-    gap_to_threshold = 1+c-ratio
-    if gap_to_threshold <= 0:
-        return None
-
-    # For v=u*(1-c*(1-u)), put y=v/u. The equilibrium equation
-    # is y*(c+y)=a/k. Compute 1-y directly near the all-one wall.
-    deficit_y = 2*gap_to_threshold/(c+2+math.hypot(c, 2*math.sqrt(ratio)))
-    u = 1-deficit_y/c
-    x = np.array([u, u*(1-deficit_y)])
-    if reversed_nodes:
-        x = x[::-1]
-    if not np.all((0<x) & (x<1)):
-        return None
-    residual = a*x*(1-x)-rho*(x-x[::-1])
-    jacobian = np.diag(a*(1-2*x))-rho*LAPLACIAN
-    eigenvalues = np.linalg.eigvalsh(jacobian)
-    error = float(np.max(abs(residual)))
-    return {"u_star": x, "jacobian_eigenvalues": eigenvalues, "residual": error,
-            "stable": bool(eigenvalues[-1] < -1e-10 and error < 1e-11*(1+np.max(abs(a))))}
+def plunge_designs(seed, count, horizon):
+    proposed = (15., 10.)
+    magnitudes = np.linspace(12., 25., 27)
+    log_deficits = np.linspace(8., 11.5, 15)
+    grid = [(float(m), float(c)) for m in magnitudes for c in log_deficits
+            if .65 <= c/m <= .75 and (m, c) != proposed]
+    if count > 1 + len(grid):
+        raise ValueError(f"plunge grid has only {1 + len(grid)} distinct designs")
+    rng = np.random.default_rng(seed)
+    points = [proposed, *(grid[i] for i in rng.permutation(len(grid))[:max(0,count-1)])]
+    rho, a = .01, .03
+    threshold = rho*a/(rho+a)
+    for index, (magnitude, log_deficit) in enumerate(points[:count]):
+        case = AttackCase(f"prover-plunge-{index:04d}",rho,.02,(a,-magnitude),
+                          (.93,-math.expm1(-log_deficit)),horizon)
+        yield Design(case,magnitude/threshold-1,threshold,"prover plunge",70.)
 
 
 def _alignment(uvel, vvel, delta):
@@ -121,9 +109,9 @@ def _point(values):
 def _parameters(item, z1, alpha2):
     case = item.case
     facts = _regime_facts(case, z1, alpha2)
-    eqs = [equilibrium(case.alpha1, case.rho1), equilibrium(alpha2, case.rho2)]
+    eqs = facts["equilibria"]
     delta = np.array(facts["delta"])
-    return {**facts, "equilibria": eqs, "two_stable_interior": all(e is not None and e["stable"] for e in eqs),
+    return {**facts, "two_stable_interior": all(e is not None and e["stable"] for e in eqs),
             "delta_relative_component_margin": float(min(abs(delta))/max(1e-300,np.linalg.norm(delta))),
             "alpha2_box_margin": float(50-np.max(abs(alpha2))),
             "scan2_alignment": _alignment(np.asarray(facts["scan2_logit_velocity_u"]),
@@ -161,6 +149,8 @@ def scout(item, horizon, samples):
 
     grid = np.unique(np.r_[np.geomspace(.001, horizon, samples), np.linspace(.001,min(horizon,5.),samples//2),
                            np.linspace(max(.001,.05*horizon),horizon,samples//2)])
+    if item.check_tau is not None and item.check_tau <= horizon:
+        grid = np.unique(np.r_[grid,item.check_tau])
     values = measure(grid)
     turns = [brentq(lambda t: float(measure(t)["Q_slope"]), *edge, xtol=1e-11)
              for edge in _sign_brackets(grid, values["Q_slope"], Q_SLOPE_FLOOR/10)]
@@ -194,6 +184,12 @@ def scout(item, horizon, samples):
         except FAILURES as error:
             event = {"resolved": False, "error": str(error)}
         brackets.append({"bracket": edge, "Q_bracket": margins, "event": event})
+    if item.check_tau is not None:
+        row["check_point"] = (_candidate_time(case,shot.alpha,pair,item.check_tau)
+                              if item.check_tau <= horizon else None)
+        if len(valid):
+            i = min(valid,key=lambda i:values["Q"][i])
+            row["raw_minimum"] = _candidate_time(case,shot.alpha,pair,grid[i])
     return {**row, "status":"eligible", "post_method":pair.method, "post_rhs_calls":pair.nfev,
             "samples":len(grid), "usable_samples":len(valid), "negative_samples":len(negative),
             "raw_negative_samples":int(np.count_nonzero(values["Q"]<0.)),
@@ -207,6 +203,7 @@ def scout(item, horizon, samples):
 def replay(item, row):
     case = item.case
     times = [p["tau"] for p in (row["minimum"],row["negative_minimum"]) if p is not None]
+    times.extend(row[key]["tau"] for key in ("check_point","raw_minimum") if row.get(key) is not None)
     edges = [b["bracket"] for b in row["negative_sign_brackets"]]
     times.extend(t for edge in edges for t in edge)
     end = 1+max(times)
@@ -245,11 +242,12 @@ def replay(item, row):
     return out
 
 
-def campaign(seed, count, horizon, samples, verify, aligned_only):
+def campaign(seed, count, horizon, samples, verify, aligned_only, plunge=False):
     counts = Counter()
     eligible = []
     minimum_by_alignment = {}
-    for item in designs(seed,count,horizon):
+    design_source = plunge_designs if plunge else designs
+    for item in design_source(seed,count,horizon):
         counts["designed"] += 1
         try:
             row = scout(item,horizon,samples)
@@ -293,10 +291,14 @@ def main():
     parser.add_argument("--samples",type=int,default=144)
     parser.add_argument("--verify",type=int,default=3)
     parser.add_argument("--require-aligned",action="store_true",help="rank and replay only the aligned subset")
+    parser.add_argument("--prover-plunge",action="store_true",help="start with Antigravity's plunge seed")
     args=parser.parse_args()
     if not (0<=args.count<=4096 and args.samples>=24 and args.verify>=0 and .001<=args.horizon<=1000):
         parser.error("invalid count, sample size, replay budget or horizon")
-    campaign(args.seed,args.count,args.horizon,args.samples,args.verify,args.require_aligned)
+    try:
+        campaign(args.seed,args.count,args.horizon,args.samples,args.verify,args.require_aligned,args.prover_plunge)
+    except ValueError as error:
+        parser.error(str(error))
 
 
 if __name__=="__main__":

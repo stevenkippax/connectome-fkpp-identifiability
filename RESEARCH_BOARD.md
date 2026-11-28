@@ -608,3 +608,20 @@ python scripts/falsify_k2_work_threshold.py --count 1 --horizon 1000 --samples 1
 python scripts/falsify_k2_two_interval.py split --only level-return --bracket 0.001 0.999 --method DOP853
 python scripts/falsify_k2_two_interval.py split --only level-return --bracket 0.001 0.999 --method Radau --rtol 1e-13 --atol 1e-15
 ```
+
+### 2026-11-28 — Test of Antigravity's predicted mixed-growth example
+
+Track A proposed $r=0.01$, $s=0.02$, $\alpha_1=(0.03,-15)$ and $u(0)=(0.93,1-e^{-10})$. Its predicted negative sign occurs earlier than the proposed time. The scan-2 fit is $\alpha_2=(0.08564862642604618,-14.803285520806103)$ with DOP853 and $(0.08564862642603259,-14.803285520806106)$ with Radau. Here $\delta=(0.0128243132130,7.59835723960)$, both equilibria are stable and interior, and both components of both scan-2 logit velocities are negative.
+
+| Measurement on original IVPs | DOP853, $10^{-12}/10^{-14}$ | Radau, $10^{-13}/10^{-15}$ |
+| --- | ---: | ---: |
+| Downward $Q=0$, elapsed $\tau$ | 19.492653259102237 | 19.492653259113144 |
+| Raw minimum $Q$ near $\tau=24.535920114$ | $-6.038729411337064\,10^{-6}$ | $-6.038729411324417\,10^{-6}$ |
+| Upward $Q=0$, elapsed $\tau$ | 30.064493480481463 | 30.064493480495052 |
+| $Q$ at the proposed clock $t=71$ ($\tau=70$) | $+0.000169502744522425$ | $+0.000169502744522245$ |
+
+The two root brackets in elapsed time were $[19.27019219,19.52044144]$ and $[30.03090991,30.09201223]$. At the upward return, $Q'=+2.06210024\,10^{-6}$, $J_u=-6.36425894\,10^{-5}$, $J_v=-6.51461625\,10^{-5}$ and $E_1=E_2=+6.24222782\,10^{-6}$. The two models are $0.003004492765$ apart. The original-IVP scan-2 logit defects were $9.59\,10^{-14}$ and $4.44\,10^{-14}$. The sign of the oriented transverse gap $W$ flips under relabeling the nodes. Its opposite raw signs in this example and the near-threshold example do not provide a bracket for a third match on a continuous branch.
+
+```sh
+python scripts/falsify_k2_work_threshold.py --prover-plunge --count 1 --horizon 250 --samples 500 --verify 1
+```
