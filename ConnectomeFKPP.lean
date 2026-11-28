@@ -3,6 +3,9 @@ import ConnectomeFKPP.MMatrix
 import ConnectomeFKPP.SnapshotsM2
 import ConnectomeFKPP.ContinuousAndM3
 import ConnectomeFKPP.EquitableDuals
+import ConnectomeFKPP.VariationalBridge
+import ConnectomeFKPP.FiniteIntervalM3
+import ConnectomeFKPP.NoiseBounds
 
 /-!
 # Connectome Fisher–KPP Identifiability (`connectome-tau-fkpp-identifiability`)

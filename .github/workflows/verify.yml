@@ -34,6 +34,20 @@ jobs:
           #print axioms ConnectomeFKPP.ConnectomeGraph.m3_known_uncoupling_integral_iff
           #print axioms ConnectomeFKPP.ConnectomeGraph.BalancedEquitablePartition.antisymmetric_all_m_unknown_interval_dual
           #print axioms ConnectomeFKPP.ConnectomeGraph.BalancedEquitablePartition.antisymmetric_m3_known_time_globally_impossible
+          #print axioms ConnectomeFKPP.ConnectomeGraph.true_snapshot_divided_diff_tendsto_taylorMapKnown
+          #print axioms ConnectomeFKPP.ConnectomeGraph.true_snapshot_divided_diff_tendsto_taylorMapUnknown
+          #print axioms ConnectomeFKPP.ConnectomeGraph.u_space_schur_shift_second_deriv
+          #print axioms ConnectomeFKPP.ConnectomeGraph.hasDerivAt_diffRatio_logit_vel
+          #print axioms ConnectomeFKPP.ConnectomeGraph.diffRatio_sub_abs_le_of_box
+          #print axioms ConnectomeFKPP.ConnectomeGraph.uncoupled_ref_strict_jump_exists
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_uncoupling_impossible_of_dominant_node
+          #print axioms ConnectomeFKPP.ConnectomeGraph.finite_interval_m3_unique_small_rho
+          #print axioms ConnectomeFKPP.ConnectomeGraph.m2_noisy_rho_lower_bound
+          #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_schur_fixed_u0
+          #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_schur_fixed_u0_attained
+          #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_schur_noisy_u0
+          #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_schur_noisy_u0_attained
+          #print axioms ConnectomeFKPP.ConnectomeGraph.crlb_noisy_u0_optimal_midpoint
           EOF
 
   python-suite:
@@ -44,6 +58,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install scientific dependencies
-        run: pip install numpy scipy sympy
-      - name: Run symbolic and numerical verification suite
+        run: pip install numpy scipy sympy matplotlib
+      - name: Run core symbolic and numerical verification suite
         run: python3 verify_all_theorems.py
+      - name: Run variational bridge, finite-interval small-rho, and synthetic CRLB verification suite
+        run: MPLBACKEND=Agg python3 verify_noise_and_finite_m3.py
