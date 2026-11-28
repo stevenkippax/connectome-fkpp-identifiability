@@ -16,6 +16,7 @@ from falsify_k2_two_interval import averaged_field, paired_sample, shoot
 
 
 SETTINGS = (SolverSettings(1e-12, 1e-14, "DOP853"), SolverSettings(1e-13, 1e-15, "Radau"))
+AUTO_SETTINGS = SolverSettings(1e-12, 1e-14, "auto")
 C7B = AttackCase("C7b", .17547888270240236, .610846949612748, (-.8200660799064746, .22245347319900513),
                  (.4118196202660086, .8596866209374964), 24.)
 C8 = AttackCase("C8", 7., 7.1, (1.8526402117024945, -3.8526402117024945), (.22, .65), 24.)
@@ -23,6 +24,7 @@ LEVEL = AttackCase("level-return", .0025, .0077, (6., .32), (.05, .18), 11.94760
 SLOPE_SEEDS = (LEVEL,
                LEVEL._replace(name="closest-relative", u0=(.05, .1175), tau=6.848279829811796),
                LEVEL._replace(name="near-fold", u0=(.1125, .18), tau=3.976073031840862))
+THRESHOLD_SEED = LEVEL._replace(name="interior-threshold", alpha1=(6., -.002501457725947521), tau=656.325)
 
 
 def _laplace(x):
@@ -68,6 +70,7 @@ def _slope_metrics(case, alpha2, z, zv, gap):
     return {**terms, "D_u_norm_sq": d2_u, "D_v_norm_sq": d2_v,
             "J_u": j_u, "J_v": j_v, "M": normalized, "relative_larger_J": upper_relative,
             "relative_joint_defect": joint_relative, "relative_endpoint_imbalance": endpoint_imbalance,
+            "mean_D_squared": norm2_mean,
             "relative_Q": relative_q,
             "E1": e1, "E2": e2, "Fbar1_norm": fbar1_norm, "relative_E1": relative_e1,
             "potential_split_defect": e2 - e1 - terms["Q"],
@@ -113,6 +116,14 @@ def _regime_facts(case, z1, alpha2):
             "mixed_alpha1": bool(a[0] * a[1] < 0), "base_wall_growth": base, "v_wall_growth": other,
             "base_interior_regime": bool(min(base) > 1e-8), "both_interior_regime": bool(min(base + other) > 1e-8),
             "scan2_logit_velocity_u": uvel.tolist(), "scan2_logit_velocity_v": vvel.tolist()}
+
+
+def _in_requested_regime(facts, interior, aligned):
+    if interior and not (facts["mixed_alpha1"] and facts["strict_same_sign"] and facts["base_interior_regime"]):
+        return False
+    if interior == "both" and not facts["both_interior_regime"]:
+        return False
+    return not aligned or facts["strict_aligned_decreasing"]
 
 
 def _usable(values):
@@ -180,7 +191,7 @@ def _replay(case, event):
             checked = _event(case, measure, event["bracket"])
             t = 1 + checked["tau"]
             rows.append({"method": settings.method, "rtol": settings.rtol, "atol": settings.atol,
-                         "alpha2": shot.alpha.tolist(), **checked,
+                         "alpha2": shot.alpha.tolist(), **checked, **_regime_facts(case, u.at(1.), shot.alpha),
                          "scan2_logit_mismatch": float(np.max(np.abs(v.at(1.) - u.at(1.)))),
                          "u3": sigmoid(u.at(t)).tolist(), "v3": sigmoid(v.at(t)).tolist(),
                          "scan3_gap": sigmoid_difference(v.at(t), u.at(t)).tolist()})
@@ -421,20 +432,33 @@ def _regime_campaign(args, emit):
           "max_upward_relative_J": max((item[0] for item in returns), default=None)})
 
 
-def _slope_candidate(anchor, offset):
+def _slope_candidate(anchor, offset, *, epsilon_span=None):
     r = anchor.rho1 * np.exp(.62 * offset[0])
     gap = (anchor.rho2 - anchor.rho1) * np.exp(.70 * offset[1])
-    alpha = np.array(anchor.alpha1) + np.array([1.15, .16]) * offset[2:4]
+    if epsilon_span is None:
+        alpha = np.array(anchor.alpha1) + np.array([1.15, .16]) * offset[2:4]
+    else:
+        fast, slow = anchor.alpha1
+        critical = anchor.rho1 / (1 + anchor.rho1 / fast)
+        epsilon0 = (-slow - critical) / critical
+        fast = fast * np.exp(.42 * offset[2])
+        epsilon = epsilon0 * np.exp(epsilon_span * offset[3])
+        alpha = (fast, -(r / (1 + r / fast)) * (1 + epsilon))
     start = sigmoid(logit(anchor.u0) + np.array([.65, .72]) * offset[4:])
     return anchor._replace(name=f"slope-{anchor.name}", rho1=float(r), rho2=float(r + gap),
                            alpha1=tuple(map(float, alpha)), u0=tuple(map(float, start)))
 
 
-def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=False):
+def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=False, window=None,
+                     interior=None, aligned=False, min_D_squared=0., long_clock=False):
     first, shot, speed, heterogeneity = shoot(case, settings, False)
     if min(speed, heterogeneity) <= 1e-6:
         return None
-    lower, upper = max(.001, .48 * hint), min(horizon, 1.85 * hint + .1)
+    facts = _regime_facts(case, first.z, shot.alpha)
+    if not _in_requested_regime(facts, interior, aligned):
+        return None
+    lower_scale, upper_scale = (.31, 2.95) if long_clock else (.48, 1.85)
+    lower, upper = window or (max(.001, lower_scale * hint), min(horizon, upper_scale * hint + .1))
     if not lower < hint < upper:
         return None
     if original:
@@ -447,6 +471,10 @@ def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=Fals
             return _slope_metrics(case, shot.alpha, z, zv, sigmoid_difference(zv, z))
 
         mismatch = float(np.max(np.abs(v.at(1.) - u.at(1.))))
+        facts = _regime_facts(case, u.at(1.), shot.alpha)
+        if not _in_requested_regime(facts, interior, aligned):
+            return None
+        tail_solver = [u.method, v.method]
     else:
         pair = solve_pair_tail(case.rho1, case.alpha1, case.rho2, shot.alpha, first.z, upper, settings,
                                dense_output=True)
@@ -455,6 +483,7 @@ def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=Fals
             return _slope_metrics(case, shot.alpha, *paired_sample(pair, t))
 
         mismatch = float(np.max(np.abs(shot.residual)))
+        tail_solver = pair.method
 
     grid = np.unique(np.r_[np.linspace(lower, upper, 35), hint])
     values = measure(grid)
@@ -464,20 +493,21 @@ def _anchored_upward(case, hint, horizon, settings=SETTINGS[0], *, original=Fals
     values = measure(grid)["Q"]
     roots = [_event(case, measure, edge) for edge in _sign_brackets(grid, values, Q_FLOOR)
              if float(measure(edge[0])["Q"]) < 0 < float(measure(edge[1])["Q"])]
-    resolved = [event for event in roots if event["resolved"] and event["direction"] == "up"]
+    resolved = [event for event in roots if event["resolved"] and event["direction"] == "up"
+                and event["mean_D_squared"] > min_D_squared]
     if not resolved:
         return None
     event = min(resolved, key=lambda item: abs(item["tau"] - hint))
     alternatives = [abs(item["tau"] - event["tau"]) for item in resolved if item is not event]
     return {**event, "case": case._asdict(), "alpha2": shot.alpha.tolist(), "initial_speed": speed,
             "scan2_logit_mismatch": mismatch, "method": settings.method, "original": original,
-            "next_upward_spacing": min(alternatives, default=None)}
+            "tail_solver": tail_solver, "next_upward_spacing": min(alternatives, default=None), **facts}
 
 
-def _slope_line(anchor, offset, horizon):
+def _slope_line(anchor, offset, horizon, *, settings=SETTINGS[0], case_options=None, event_options=None):
     """Retain the same locally resolved upward event along a parameter segment."""
     try:
-        initial = _anchored_upward(anchor, anchor.tau, horizon)
+        initial = _anchored_upward(anchor, anchor.tau, horizon, settings, **(event_options or {}))
     except NUMERICAL_FAILURES:
         return []
     if initial is None:
@@ -486,10 +516,10 @@ def _slope_line(anchor, offset, horizon):
     fraction, step = 0., .2
     while fraction < 1.:
         candidate_fraction = min(1., fraction + step)
-        case = _slope_candidate(anchor, candidate_fraction * offset)
+        case = _slope_candidate(anchor, candidate_fraction * offset, **(case_options or {}))
         hint = line[-1]["tau"]
         try:
-            event = _anchored_upward(case, hint, horizon)
+            event = _anchored_upward(case, hint, horizon, settings, **(event_options or {}))
         except NUMERICAL_FAILURES:
             event = None
         max_jump = max(.18, .18 * hint)
@@ -509,15 +539,15 @@ def _slope_line(anchor, offset, horizon):
     return line
 
 
-def _verify_slope_bracket(anchor, offset, horizon, left, right, field):
+def _verify_slope_bracket(anchor, offset, horizon, left, right, field, *, case_options=None, event_options=None):
     methods = []
     left_fraction, right_fraction = left["fraction"], right["fraction"]
     for settings in SETTINGS:
         def measure(fraction):
             weight = (fraction - left_fraction) / (right_fraction - left_fraction)
             hint = (1 - weight) * left["tau"] + weight * right["tau"]
-            case = _slope_candidate(anchor, fraction * offset)
-            event = _anchored_upward(case, hint, horizon, settings, original=True)
+            case = _slope_candidate(anchor, fraction * offset, **(case_options or {}))
+            event = _anchored_upward(case, hint, horizon, settings, original=True, **(event_options or {}))
             if event is None or abs(event["tau"] - hint) > max(.10, .12 * hint):
                 raise ValueError("independent original trajectory lost the local upward branch")
             return event
@@ -544,24 +574,56 @@ def _E1_sign(event):
 
 def _conditional_campaign(args, emit):
     potential_objectives = {"min": ("E1-min",), "max": ("E1-max",), "both": ("E1-min", "E1-max")}
-    objectives = potential_objectives[args.conditional_e1] if args.conditional_e1 else ("one-sided", "joint")
+    objectives = (potential_objectives[args.conditional_e1] if args.conditional_e1
+                  else args.conditional_objectives or ("one-sided", "joint"))
+    threshold = args.conditional_family == "interior-threshold"
+    settings = AUTO_SETTINGS if threshold else SETTINGS[0]
+    case_options = {"epsilon_span": args.threshold_epsilon_log_span} if threshold else {}
+    event_options = {"interior": args.require_interior_same_sign, "aligned": args.require_aligned,
+                     "min_D_squared": max(args.conditional_min_D_squared, 1e-20 if threshold else 0.),
+                     "long_clock": threshold}
+    seeds = SLOPE_SEEDS
+    if threshold:
+        lower, upper = args.threshold_bracket
+        reference = THRESHOLD_SEED._replace(tau=(lower + upper) / 2)
+        anchor = _anchored_upward(reference, reference.tau, args.horizon, settings,
+                                  window=args.threshold_bracket, **event_options)
+        if anchor is None:
+            emit({"stage": "conditional-seed-error", "family": args.conditional_family,
+                  "case": reference._asdict(), "window": args.threshold_bracket,
+                  "error": "no resolved upward Q root in the seed window under the requested filters"})
+            return
+        event_options["min_D_squared"] = max(event_options["min_D_squared"], anchor["mean_D_squared"] * 1e-8)
+        seeds = (reference._replace(tau=anchor["tau"]),)
+        emit({"stage": "conditional-seed", "family": args.conditional_family, "event": anchor,
+              "minimum_candidate_D_squared": event_options["min_D_squared"],
+              "original_replays": _replay(seeds[0], anchor) if args.conditional_seed_only else None})
+    elif args.conditional_seed_only:
+        for case in seeds:
+            anchor = _anchored_upward(case, case.tau, args.horizon, settings, **event_options)
+            if anchor is not None:
+                emit({"stage": "conditional-seed", "family": args.conditional_family, "event": anchor,
+                      "original_replays": _replay(case, anchor)})
+    if args.conditional_seed_only:
+        return
+
     for index, objective_name in enumerate(objectives):
         rng = np.random.default_rng(args.seed + index)
         population = rng.uniform(-1, 1, size=(args.de_popsize * 7, 7))
-        population[:, 0] = rng.integers(len(SLOPE_SEEDS), size=len(population))
-        population[:len(SLOPE_SEEDS), 0] = np.arange(len(SLOPE_SEEDS))
-        population[:len(SLOPE_SEEDS), 1:] = 0.
+        population[:, 0] = rng.integers(len(seeds), size=len(population))
+        population[:len(seeds), 0] = np.arange(len(seeds))
+        population[:len(seeds), 1:] = 0.
         candidates, counts = [], Counter()
         sign_challenges = {}
         e1_counts = Counter({"negative": 0, "positive": 0, "unresolved": 0})
 
         def objective(point):
-            anchor = SLOPE_SEEDS[int(np.clip(np.rint(point[0]), 0, len(SLOPE_SEEDS) - 1))]
+            anchor = seeds[int(np.clip(np.rint(point[0]), 0, len(seeds) - 1))]
             offset = np.array(point[1:])
             counts["evaluated"] += 1
-            case = _slope_candidate(anchor, offset)
+            case = _slope_candidate(anchor, offset, **case_options)
             try:
-                event = _anchored_upward(case, anchor.tau, args.horizon)
+                event = _anchored_upward(case, anchor.tau, args.horizon, settings, **event_options)
             except NUMERICAL_FAILURES:
                 counts["failed_fit_or_solver"] += 1
                 return 3.
@@ -589,12 +651,13 @@ def _conditional_campaign(args, emit):
                     sign_challenges[key] = result
             return score
 
-        differential_evolution(objective, [(0., 2.)] + [(-1., 1.)] * 6,
+        differential_evolution(objective, [(0., float(len(seeds) - 1))] + [(-1., 1.)] * 6,
                                maxiter=args.de_generations, init=population, seed=args.seed + index,
                                polish=False, workers=1)
         ranked = sorted(candidates, key=lambda item: item[0])
         potentials = [item[3] for item in ranked if _E1_sign(item[3])]
-        emit({"stage": "conditional-summary", "objective": objective_name, "counts": dict(counts),
+        emit({"stage": "conditional-summary", "family": args.conditional_family,
+              "objective": objective_name, "counts": dict(counts),
               "E1_sign_counts": dict(e1_counts),
               "E1_minimum": min(potentials, key=lambda event: event["E1"], default=None),
               "E1_maximum": max(potentials, key=lambda event: event["E1"], default=None),
@@ -613,23 +676,30 @@ def _conditional_campaign(args, emit):
             if connected_count >= max(1, args.replay) and key not in positive_keys:
                 break
             seen.add(key)
-            line = _slope_line(anchor, offset, args.horizon)
+            line = _slope_line(anchor, offset, args.horizon, settings=settings, case_options=case_options,
+                               event_options=event_options)
             connected = bool(line and line[-1]["fraction"] == 1.
                              and abs(line[-1]["tau"] - event["tau"]) < 2e-5)
-            report = {"stage": "conditional-line", "objective": objective_name, "anchor": anchor._asdict(),
+            report = {"stage": "conditional-line", "family": args.conditional_family,
+                      "objective": objective_name, "anchor": anchor._asdict(),
                       "offset": offset.tolist(), "score": score, "connected": connected,
                       "candidate": event, "line": line}
             if connected:
                 connected_count += 1
-                report["endpoint_replays"] = _replay(AttackCase(**event["case"]), line[-1])
+                replays = _replay(AttackCase(**event["case"]), line[-1])
+                report["endpoint_replays"] = replays
+                report["endpoint_replays_qualified"] = all(item.get("resolved") and item["direction"] == "up"
+                    and _in_requested_regime(item, args.require_interior_same_sign, args.require_aligned)
+                    and item["mean_D_squared"] > event_options["min_D_squared"] for item in replays)
                 reports = []
-                fields = ("J_u", "J_v", "E1") if args.conditional_e1 else ("J_u", "J_v")
+                fields = ("J_u", "J_v", "E1") if objective_name.startswith("E1-") else ("J_u", "J_v")
                 for field in fields:
                     for left, right in zip(line, line[1:]):
                         if field == "E1" and (not _E1_sign(left) or not _E1_sign(right)):
                             continue
                         if left[field] * right[field] < 0.:
-                            replays = _verify_slope_bracket(anchor, offset, args.horizon, left, right, field)
+                            replays = _verify_slope_bracket(anchor, offset, args.horizon, left, right, field,
+                                                           case_options=case_options, event_options=event_options)
                             verified = (all("error" not in replay for replay in replays) and
                                         replays[0]["bracket_values"][0] * replays[1]["bracket_values"][0] > 0.)
                             reports.append({"field": field, "fraction_bracket": [left["fraction"], right["fraction"]],
@@ -664,14 +734,32 @@ def main():
     parser.add_argument("--de-seeds", type=int, default=3)
     parser.add_argument("--de-popsize", type=int, default=4)
     parser.add_argument("--require-aligned", action="store_true", help="also enforce normalized decreasing scan-2 velocities")
+    parser.add_argument("--conditional-family", choices=("level-return", "interior-threshold"), default="level-return")
+    parser.add_argument("--conditional-objectives", nargs="+", choices=("one-sided", "joint", "E1-min", "E1-max"),
+                        help="choose the objectives for --conditional; defaults to one-sided and joint")
+    parser.add_argument("--conditional-seed-only", action="store_true", help="refit and replay seeds without running DE")
+    parser.add_argument("--threshold-bracket", nargs=2, type=float, default=(312.65, 1000.),
+                        metavar=("LOW", "HIGH"), help="elapsed bounds for locating the interior-threshold seed root")
+    parser.add_argument("--threshold-epsilon-log-span", type=float, default=float(np.log(100.)),
+                        help="bound on the log variation of relative distance past the wall threshold")
+    parser.add_argument("--conditional-min-D-squared", type=float, default=0.,
+                        help="exclude candidates with a smaller mean squared endpoint field gap")
+    parser.add_argument("--require-interior-same-sign", choices=("base", "both"),
+                        help="require strict same-sign scaled growth and repelling walls in the base or both flows")
     args = parser.parse_args()
 
     def emit(row):
         print(json.dumps(row, allow_nan=False), flush=True)
 
     if args.conditional or args.conditional_e1:
-        if not (12 < args.horizon <= 1000 and args.de_generations >= 1 and args.de_popsize >= 2 and args.replay >= 0):
-            parser.error("conditional search needs horizon >12, at least one generation, and population multiplier >=2")
+        if args.conditional_e1 and args.conditional_objectives:
+            parser.error("--conditional-objectives is only for --conditional")
+        if not (12 < args.horizon <= 1000 and (args.de_generations >= 1 or args.conditional_seed_only)
+                and args.de_popsize >= 2 and args.replay >= 0 and args.conditional_min_D_squared >= 0):
+            parser.error("invalid conditional horizon, DE budget, or squared-field floor")
+        if args.conditional_family == "interior-threshold" and not (.001 <= args.threshold_bracket[0]
+                < args.threshold_bracket[1] <= args.horizon and 0 <= args.threshold_epsilon_log_span <= 14):
+            parser.error("interior-threshold mode requires a seed bracket within the horizon and log span in [0, 14]")
         _conditional_campaign(args, emit)
         return
 
