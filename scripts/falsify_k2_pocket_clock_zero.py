@@ -84,7 +84,7 @@ def _synchronous_order_metrics(curves, floor, horizon, t0, t1, loop_end, samples
 
 def _reduced_clock(phase, first_clock, first_geo, samples):
     q_geo, q_clock = first_geo["q"], first_clock["q"]
-    fractions = np.unique(np.r_[np.linspace(0., 1., samples), .01, .99])
+    fractions = np.unique(np.r_[np.linspace(0., 1., samples), .0001, .001, .01, .99, .999, .9999])
 
     @lru_cache(maxsize=4096)
     def evaluate(fraction):
@@ -95,11 +95,14 @@ def _reduced_clock(phase, first_clock, first_geo, samples):
     rows = [evaluate(t) for t in fractions]
 
     def minimum(key, trim=0.):
-        indices = np.flatnonzero((fractions >= trim) & (fractions <= 1-trim))
+        indices = [i for i, t in enumerate(fractions) if trim <= t <= 1-trim and rows[i][key] is not None]
+        if not indices:
+            return None
         values = np.array([rows[i][key] for i in indices])
         candidates = [rows[indices[np.argmin(values)]]]
         for left, mid, right in zip(indices, indices[1:], indices[2:]):
-            if rows[mid][key] < min(rows[left][key], rows[right][key]):
+            center = rows[mid][key]
+            if center + 8*np.finfo(float).eps*max(1e-6, abs(center)) < min(rows[left][key], rows[right][key]):
                 optimum = minimize_scalar(lambda t: evaluate(t)[key],
                                           bounds=(fractions[left], fractions[right]), method="bounded",
                                           options={"xatol": 2e-10})
@@ -120,7 +123,8 @@ def _reduced_clock(phase, first_clock, first_geo, samples):
             "negative_samples": int(np.count_nonzero(numerators < -floor)),
             "numerator_sign_floor": floor, "sign_brackets_fraction": sign_brackets,
             "minimum_numerator": minimum("clock_numerator"),
-            "minimum_interior_numerator": minimum("clock_numerator", .01),
+            "minimum_interior_numerator": minimum("clock_numerator", .0001),
+            "minimum_central_numerator": minimum("clock_numerator", .01),
             "minimum_rival_term_ratio": minimum("numerator_over_rival_terms"),
             "minimum_base_term_ratio": minimum("numerator_over_base_terms"),
             "minimum_full_split_ratio": minimum("numerator_over_full_split"),
@@ -210,6 +214,7 @@ def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWAR
         diffusion_u, diffusion_v = [(s-r)*sigmoid_difference(z0, z1_q) for z0 in (zu0, zv0)]
         D1_u, D1_v = growth+diffusion_u, growth+diffusion_v
         numerator = s*gap0+D1_u
+        rival_numerator = D1_v+r*gap0
         rival_scale = abs(D1_v)+r*abs(gap0)
         base_scale = abs(D1_u)+s*abs(gap0)
         full_scale = abs(growth)+abs(diffusion_v)+r*abs(gap0)
@@ -219,10 +224,10 @@ def diagnose(factor, horizon, samples, settings, *, alpha0_offset=0., seed=UPWAR
                 "r_times_y": float(r*gap0), "s_times_y": float(s*gap0),
                 "growth_component": float(growth), "rival_diffusion_component": float(diffusion_v),
                 "clock_numerator": float(numerator), "numerator_check": float(numerator-(F_v[1]-F_u[1])),
-                "numerator_rival_check": float(numerator-(D1_v+r*gap0)),
-                "numerator_over_rival_terms": float(numerator/rival_scale) if rival_scale > 1e-14 else None,
+                "numerator_rival_check": float(numerator-rival_numerator),
+                "numerator_over_rival_terms": float(rival_numerator/rival_scale) if rival_scale > 1e-14 else None,
                 "numerator_over_base_terms": float(numerator/base_scale) if base_scale > 1e-14 else None,
-                "numerator_over_full_split": float(numerator/full_scale) if full_scale > 1e-14 else None,
+                "numerator_over_full_split": float(rival_numerator/full_scale) if full_scale > 1e-14 else None,
                 "clock_integrand": float(numerator/(F_u[1]*F_v[1])),
                 "dy_dq": float(F_v[0]/F_v[1]-F_u[0]/F_u[1]),
                 "dL_dq": float(-numerator/(F_u[1]*F_v[1]))}
@@ -478,6 +483,56 @@ def _synchronous_order_search(seeds, horizon, samples, random_count, rng_seed, r
               "scout": scout, "original_replays": replays})
 
 
+def _reduced_cases(seed, args, factors):
+    if args.case is None and args.factors is None and args.alpha0_offset == 0.:
+        yield UPWARD_POCKET, 1., 0.
+        yield UPWARD_POCKET._replace(name="066-gap-1.4"), 1.4, 0.
+        yield UPWARD_POCKET._replace(name="066-negative-rival"), .85, .035
+        yield SECOND_POCKET, 1., 0.
+    else:
+        yield from ((seed, factor, args.alpha0_offset) for factor in factors)
+    for path in args.reduced_input:
+        with open(path) as stream:
+            records = [json.loads(line) for line in stream if line.strip()]
+        records = [row for row in records if row.get("first_return") and isinstance(row.get("case"), dict)]
+        near_clock = sorted(records, key=lambda row: abs(row["first_return"].get("clock_lag", np.inf)))
+        wide_loop = sorted(records, key=lambda row: max(row.get("interior_y_range") or [0.]), reverse=True)
+        seen = set()
+        for a, b in zip(near_clock, wide_loop):
+            for row in (a, b):
+                case = AttackCase(**row["case"])
+                key = (case.rho1, case.rho2, *case.alpha1, *case.u0)
+                if key not in seen and len(seen) < args.reduced_limit:
+                    yield case, 1., 0.
+                    seen.add(key)
+
+
+def _reduced_search(seed, args, factors):
+    seen = set()
+    for case, factor, offset in _reduced_cases(seed, args, factors):
+        key = (case.rho1, case.rho1+factor*(case.rho2-case.rho1), case.alpha1[0]+offset, case.alpha1[1], *case.u0)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows = []
+        for settings in SETTINGS:
+            try:
+                rows.append(diagnose(factor, args.horizon, args.samples, settings,
+                                     alpha0_offset=offset, seed=case, reduced=True))
+            except NUMERICAL_FAILURES as error:
+                rows.append({"method": settings.method, "error": str(error)})
+        metrics = [row.get("reduced_clock") for row in rows]
+        qualified = all(item is not None for item in metrics)
+        negative = False
+        if qualified:
+            minima = [item["minimum_interior_numerator"] for item in metrics]
+            values = [point["clock_numerator"] for point in minima]
+            negative = (max(values) < -max(1e-12, 8*abs(values[0]-values[1]))
+                        and abs(minima[0]["fraction_from_geometry"]-minima[1]["fraction_from_geometry"]) <= .005)
+        emit({"stage": "reduced-clock", "case_name": case.name, "strict_interior_negative_reproduced": bool(negative),
+              "dual_qualified": qualified, "original_replays": rows})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--factors", type=float, nargs="+", help="multipliers on s-r")
@@ -493,6 +548,9 @@ def main():
     parser.add_argument("--order-radius", type=float, default=1.)
     parser.add_argument("--order-seed", type=int, default=20261130)
     parser.add_argument("--order-replay", type=int, default=2)
+    parser.add_argument("--reduced-clock", action="store_true", help="test the numerator after the first clock zero only")
+    parser.add_argument("--reduced-input", action="append", default=[], help="read a small validated density archive")
+    parser.add_argument("--reduced-limit", type=int, default=3, help="maximum cases selected from each density archive")
     args = parser.parse_args()
     try:
         seed = (UPWARD_POCKET if args.case is None else SECOND_POCKET if args.case == "second-pocket"
@@ -504,11 +562,14 @@ def main():
             and all(np.isfinite(x) and x > 0 for x in factors)
             and 0 < args.pocket_alpha0_offset <= .5 and 0 <= args.pocket_rounds <= 5
             and abs(args.alpha0_offset) <= .5 and args.order_random >= 0 and 0 < args.order_radius <= 2.5
-            and args.order_replay >= 0):
+            and args.order_replay >= 0 and 0 <= args.reduced_limit <= 12):
         parser.error("invalid comparison horizon, grid or diffusion-gap multipliers")
+    if sum((args.reduced_clock, args.synchronous_order_search, args.pocket_search)) > 1:
+        parser.error("choose one diagnostic search at a time")
+    if args.reduced_clock:
+        _reduced_search(seed, args, factors)
+        return
     if args.synchronous_order_search:
-        if args.pocket_search:
-            parser.error("choose one search at a time")
         seeds = (UPWARD_POCKET, SECOND_POCKET) if args.case is None else (seed,)
         _synchronous_order_search(seeds, args.horizon, args.samples, args.order_random, args.order_seed,
                                   args.order_radius, args.order_replay)

@@ -4,8 +4,10 @@ import argparse
 from collections import Counter
 from functools import lru_cache
 import json
+from pathlib import Path
 
 import numpy as np
+from scipy.integrate import quad_vec
 from scipy.optimize import brentq, minimize_scalar
 
 from falsify_k2_async_intersections import _solver_agreement
@@ -21,6 +23,13 @@ from falsify_k2_two_rho import emit
 BASE = UPWARD_POCKET._replace(tau=4.)
 GAP14 = BASE._replace(name="mixed-interior-066-gap-1.4", rho2=BASE.rho1+1.4*(BASE.rho2-BASE.rho1))
 SEEDS = (BASE, GAP14)
+T17_SEEDS = (
+    BASE,
+    BASE._replace(name="066-gap-.85-alpha0+.035", rho2=BASE.rho1+.85*(BASE.rho2-BASE.rho1),
+                  alpha1=(BASE.alpha1[0]+.035, BASE.alpha1[1]), tau=12.),
+    AttackCase("second-pocket", .1312650517428685, .1785491357164557,
+               (-4.676307636654071, 2.1290599034980984), (.0012727163835445131, .011617056788524831), 8.),
+)
 PHASE_FLOOR = 2e-10
 SIGN_FLOOR = 1e-8
 
@@ -52,6 +61,16 @@ def fields(x1, phase, a, b, delta, r, s):
     logit_slopes = np.array([vel_u[0]/fu1, vel_v[0]/fv1])
     physical_slopes = sigmoid_prime(np.array([u0, v0]))*logit_slopes
     w = [delta[1]*vel_u[0]-delta[0]*vel_u[1], delta[1]*base_at_v[0]-delta[0]*base_at_v[1]]
+    p1 = x1*(1-x1)
+    k_prime = 1-r/s
+    change1_terms = np.array([b[1]-a[1], (s-r)*sigmoid_difference(u0,z1)/p1, s*y/p1])
+    change1 = np.sum(change1_terms)
+    t17_first, t17_second = growth*change1, k_prime*(-vel_v[1])*(growth-diffusion)
+    t17_n = t17_first+t17_second
+    t17_denominator = delta[0]*p1*vel_u[1]*vel_v[1]
+    growth_scale = abs(delta[0])+k_prime*abs(vel_v[0])
+    t17_scale = growth_scale*np.sum(abs(change1_terms))+k_prime*abs(vel_v[1])*(growth_scale+abs(diffusion))
+    t17_algebraic = delta[1]*growth+r*y*growth/p1+k_prime*vel_v[1]*diffusion
     return {"x1": x1, "time_u": tu, "time_v": tv, "lag_at_x1": tv-tu,
             "u0": float(sigmoid(u0)), "v0": float(sigmoid(v0)), "y": y, "logit_gap0": v0-u0,
             "logit_gap_derivative_x1": float(logit_slopes[1]-logit_slopes[0]),
@@ -63,10 +82,16 @@ def fields(x1, phase, a, b, delta, r, s):
             "first_denominator": denominator, "v_acceleration_logit0": acceleration,
             "physical_node1_velocities": [fu1, fv1], "logit_node0_velocities": [vel_u[0], vel_v[0]],
             "W_A_u_and_v": w,
+            "t17_first": t17_first, "t17_second": t17_second, "t17_N": t17_n,
+            "t17_scale": t17_scale, "t17_normalized": t17_n/t17_scale,
+            "t17_density": t17_n/t17_denominator, "t17_denominator": t17_denominator,
+            "t17_common_state_prediction": delta[1]*growth, "t17_numerator_identity_defect": t17_n-t17_algebraic,
+            "t17_direct_density_identity_defect": (t17_n/t17_denominator-change1/(p1*vel_u[1]*vel_v[1])
+                                                   +k_prime/delta[0]*(logit_slopes[1]-logit_slopes[0])),
             "first_numerator_identity_defect": growth-diffusion-(vel_v[0]-vel_u[0])}
 
 
-def audit(case, settings, samples, *, scout_x=None, refine=False, endpoints=False):
+def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, refine=False, endpoints=False):
     callbacks, meta = _original_paths(case, settings, False)
     row = {"case": case._asdict(), "method": settings.method, "rtol": settings.rtol, "atol": settings.atol}
     if not callbacks or not (meta["strict_delta_order"] and meta["scan2_independent_decreasing"]):
@@ -144,10 +169,16 @@ def audit(case, settings, samples, *, scout_x=None, refine=False, endpoints=Fals
 
     minimum, minimum_bracket, norm = minimize_on_grid("normalized")
     minimum_expanded, expanded_bracket, _ = minimize_on_grid("expanded_normalized")
+    t17_minimum, t17_bracket, t17_scores = minimize_on_grid("t17_normalized")
     roots = []
     for left, right in _sign_brackets(grid, norm, SIGN_FLOOR):
         location = brentq(lambda x: density(x)["normalized"], left, right, xtol=6e-16)
         roots.append({"x1": location, "bracket": [left, right], "bracket_values": [density(x) for x in (left, right)]})
+    t17_roots = []
+    for left, right in _sign_brackets(grid, t17_scores, SIGN_FLOOR):
+        location = brentq(lambda x: density(x)["t17_normalized"], left, right, xtol=6e-16)
+        t17_roots.append({"x1": location, "bracket": [left,right],
+                          "bracket_values": [density(q)["t17_N"] for q in (left,right)]})
 
     def peaks(key):
         derivative = np.array([point[key] for point in table])
@@ -167,6 +198,8 @@ def audit(case, settings, samples, *, scout_x=None, refine=False, endpoints=Fals
 
     row.update(status="qualified positive loop", minimum=minimum, minimum_bracket=minimum_bracket,
                minimum_expanded=minimum_expanded, minimum_expanded_bracket=expanded_bracket,
+               t17_minimum=t17_minimum, t17_minimum_bracket=t17_bracket,
+               t17_negative_points=int(np.sum(t17_scores<-SIGN_FLOOR)), t17_sign_brackets=t17_roots,
                negative_density_points=int(np.sum(norm < -SIGN_FLOOR)), density_sign_brackets=roots,
                logit_gap_peaks=peaks("logit_gap_derivative_x1"), physical_gap_peaks=peaks("physical_gap_derivative_x1"),
                resolved_density_points=len(grid))
@@ -183,8 +216,20 @@ def audit(case, settings, samples, *, scout_x=None, refine=False, endpoints=Fals
             for name, (q, point) in anchored.items()
         }
         row["original_overlap_endpoints"] = {"scan2": density(x_top), "return": density(x_return)}
+    if refine:
+        constant, error = quad_vec(lambda q: density(q)["t17_density"], x_return, x_top,
+                                   epsabs=2e-11, epsrel=2e-10)
+        upper, lower = density(x_top), density(x_return)
+        boundary = (1-r/s)/delta[0]*(upper["logit_gap0"]-lower["logit_gap0"])
+        lag = upper["lag_at_x1"]+constant+boundary
+        row["t17_clock"] = {"integrated_density": float(constant), "top_lag": upper["lag_at_x1"],
+                            "boundary_correction": boundary, "corrected_lag": float(lag),
+                            "lag_defect": float(lag-event["clock_lag"]), "quadrature_error": float(error),
+                            "decomposition_error_at_minimum": t17_minimum["t17_direct_density_identity_defect"]}
     if scout_x is not None and x_return < scout_x < x_top:
         row["same_scout_coordinate"] = density(scout_x)
+    if scout_t17_x is not None and x_return < scout_t17_x < x_top:
+        row["same_scout_t17_coordinate"] = density(scout_t17_x)
     return row
 
 
@@ -200,7 +245,8 @@ def verify(case, scout, samples, *, endpoints=False):
     results = []
     for settings in SETTINGS:
         try:
-            row = audit(case, settings, samples, scout_x=scout["minimum"]["x1"], refine=True, endpoints=endpoints)
+            row = audit(case, settings, samples, scout_x=scout["minimum"]["x1"],
+                        scout_t17_x=scout["t17_minimum"]["x1"], refine=True, endpoints=endpoints)
             if row["status"] == "qualified positive loop":
                 original = diagnose(case, settings, samples)
                 row["clock_work"] = {key: original[key] for key in
@@ -219,7 +265,7 @@ def verify(case, scout, samples, *, endpoints=False):
             lag = row["first_return"]["clock_lag"]
             tolerance = min(2e-7, max(3e-10, 2e-5*abs(lag)))
             control &= (abs(row["clock_work"]["ibp_clock_defect"]) < tolerance and
-                        abs(row["clock_work"]["clock_lag"]-lag) < tolerance)
+                        abs(row["clock_work"]["clock_lag"]-lag) < tolerance and abs(row["t17_clock"]["lag_defect"])<tolerance)
         corroborated = all(row.get("same_scout_coordinate", {}).get("normalized", 0.) < -SIGN_FLOOR for row in results)
         peaks_u, peaks_v = first["logit_gap_peaks"], second["logit_gap_peaks"]
         peak_agreement = bool(len(peaks_u)==len(peaks_v) and len(peaks_u)>0 and
@@ -232,14 +278,22 @@ def verify(case, scout, samples, *, endpoints=False):
         negative_endpoints = [name for name in ("scan2", "return") if endpoints and all(
             row[key][name]["expanded_normalized"] < -SIGN_FLOOR and row[key][name]["full"] < -1e-9
             for row in results for key in ("matched_endpoints", "original_overlap_endpoints"))]
+        t17_negative = all(row.get("same_scout_t17_coordinate", {}).get("t17_normalized",0.) < -SIGN_FLOOR and
+                           row.get("same_scout_t17_coordinate", {}).get("t17_density",0.) < -1e-9 for row in results)
+        t17_negative_endpoints = [name for name in ("scan2", "return") if endpoints and all(
+            row[key][name]["t17_normalized"] < -SIGN_FLOOR and row[key][name]["t17_density"] < -1e-9
+            for row in results for key in ("matched_endpoints", "original_overlap_endpoints"))]
     else:
         agrees = control = corroborated = peak_agreement = peak_negative = lag_negative = False
         negative_endpoints = []
+        t17_negative, t17_negative_endpoints = False, []
     return {"case": case._asdict(), "results": results, "confirmed_loop": bool(qualified and agrees and control),
             "confirmed_logit_gap_peaks": bool(qualified and agrees and peak_agreement),
             "verified_negative_density": bool(qualified and agrees and control and (corroborated or negative_endpoints)),
             "verified_negative_endpoints": negative_endpoints if qualified and agrees and control else [],
             "verified_negative_first_at_peak": bool(qualified and agrees and control and peak_negative),
+            "verified_negative_t17": bool(qualified and agrees and control and (t17_negative or t17_negative_endpoints)),
+            "verified_negative_t17_endpoints": t17_negative_endpoints if qualified and agrees and control else [],
             "verified_negative_return_lag": bool(qualified and agrees and control and lag_negative)}
 
 
@@ -254,6 +308,9 @@ def objective(row, key):
         return -max(ratios) if ratios else np.inf
     if key == "lag":
         return row["first_return"]["clock_lag"]
+    if key == "constant-weight":
+        return min(row["t17_minimum"]["t17_normalized"],
+                   *(point["t17_normalized"] for point in row["matched_endpoints"].values()))
     return min(point["expanded_normalized"] for point in row["matched_endpoints"].values())
 
 
@@ -262,7 +319,7 @@ def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), object
     seen = set()
     seeds = tuple(anchors) or SEEDS
     scales = np.array([.075, .22, .045, .045, .20, .16] if anchors else [.6, .7, .30, .30, .48, .48])*width
-    endpoints = bool(anchors or "endpoint" in objectives)
+    endpoints = bool(anchors or any(key in objectives for key in ("endpoint","constant-weight")))
 
     def identity(case):
         return case.rho1, case.rho2, *case.alpha1, *case.u0, case.tau
@@ -280,6 +337,7 @@ def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), object
         if row["status"] == "qualified positive loop":
             counts["density_points"] += row["resolved_density_points"]
             counts["negative_density_points"] += row["negative_density_points"]
+            counts["negative_t17_points"] += row["t17_negative_points"]
             leads.append((case, row))
         emit({"kind": "scout", **row})
 
@@ -318,6 +376,7 @@ def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), object
         counts["verified_negative_density"] += result["verified_negative_density"]
         counts["verified_negative_first_at_peak"] += result["verified_negative_first_at_peak"]
         counts["verified_negative_return_lag"] += result["verified_negative_return_lag"]
+        counts["verified_negative_t17"] += result["verified_negative_t17"]
         emit({"kind": "replay", "objectives": reasons, "scout_minimum": row["minimum"], **result})
     emit({"kind": "summary", "seed": seed, "counts": counts,
           "best_sampled_normalized": min((row["minimum"]["normalized"] for _, row in leads), default=None),
@@ -332,15 +391,29 @@ def main():
     parser.add_argument("--samples", type=int, default=64)
     parser.add_argument("--finalists", type=int, default=2)
     parser.add_argument("--case", action="append", default=[], help="original AttackCase JSON")
+    parser.add_argument("--archive", type=Path, action="append", default=[], help="qualified scout cases from JSONL")
     parser.add_argument("--anchor", action="append", default=[], help="original AttackCase JSON for perturbations")
-    parser.add_argument("--objective", action="append", choices=("density", "expanded-density", "peak", "lag", "endpoint"))
+    parser.add_argument("--named-t17", action="store_true", help="check the three named constant-weight controls")
+    parser.add_argument("--objective", action="append", choices=("density", "expanded-density", "peak", "lag", "endpoint", "constant-weight"))
     parser.add_argument("--width", type=float, default=1., help="perturbation width multiplier")
     args = parser.parse_args()
     if min(args.count, args.tune, args.finalists)<0 or args.samples<32 or not 0 < args.width <= 4:
         parser.error("expected nonnegative counts, at least 32 samples and width in (0,4]")
     anchors = [AttackCase(**json.loads(raw)) for raw in args.anchor]
-    objectives = args.objective or (("expanded-density", "peak", "lag", "endpoint") if anchors else ("density",))
-    run([AttackCase(**json.loads(raw)) for raw in args.case], args.seed, args.count, args.tune, args.samples, args.finalists,
+    explicit = [AttackCase(**json.loads(raw)) for raw in args.case]
+    for path in args.archive:
+        with path.open() as data:
+            for line in data:
+                row = json.loads(line)
+                if row.get("kind")=="scout" and row.get("status")=="qualified positive loop":
+                    explicit.append(AttackCase(**row["case"]))
+    if args.named_t17:
+        explicit.extend(T17_SEEDS)
+        if not anchors and args.count:
+            anchors = T17_SEEDS
+    objectives = args.objective or (("constant-weight",) if args.named_t17 else
+                                   ("expanded-density", "peak", "lag", "endpoint") if anchors else ("density",))
+    run(explicit, args.seed, args.count, args.tune, args.samples, args.finalists,
         anchors=anchors, objectives=objectives, width=args.width)
 
 

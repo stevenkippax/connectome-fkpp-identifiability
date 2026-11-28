@@ -939,3 +939,50 @@ At $\lambda=0.535$, the fitted original growth is $\alpha_2=(-8.1714814362082901
 python -B scripts/falsify_k2_section_lag.py --continue --horizon 8 --lag-horizon 5 --samples 85 --continuation-steps 12
 python -B scripts/falsify_k2_clock_precision.py --fractions endpoint .520 .535 --digits 32 48
 ```
+
+### 2026-11-28 — Infinitesimal signed-work slope and two finite refits
+
+For $\rho_2=\rho+\epsilon$ write $h=d\alpha/d\rho$ along the scan-2 fit, $K=\operatorname{diag}(p)h-Lx$ and $y=\partial_\rho x$. The limiting work is $P=K\cdot y$ after division by $\epsilon^2$. The slope defect of interest is $j=P'-\|K\|^2=y\cdot(J_FK+J_KF)$ with $J_K=\operatorname{diag}((1-2x)h)-L$. **Numerical PASS** for $j<0$ on 115 resolved upward $P=0$ events from 240 parameter evaluations. Of these, 91 events came from same-sign growth and 24 from mixed growth. DOP853 and Radau independently propagated the original constrained sensitivity at the three closest same-sign and closest mixed-growth cases.
+
+The closest case uses $\rho=0.001$, $\alpha=(4.888796108827335,0.6853644524341288)$ and $x(0)=(0.002911714100970225,0.0009094591206428285)$. Here $h=(1.003304267482286,-41.65124027850747)$. At elapsed $10.407925176526$, both methods give $P'/\|K\|^2=0.998995511663$, $j=-0.04266612154$ and $\|K\|^2=42.47547729$. At the bracket endpoints 10.344272727273 and 10.700981532219, $P=-2.84240868$ and $+9.67871307$. The scan-2 sensitivity defects were $5.68\,10^{-12}$ and $7.60\,10^{-13}$.
+
+| Finite diffusion increment | Independently fitted $\alpha_2$ (Radau) | Upward $\tau$, DOP853 / Radau | $(J_u,J_v)/\epsilon^2$ |
+| ---: | --- | --- | --- |
+| 0.001 | $(4.8897999740869365,0.6432402967004014)$ | 9.085620940849 / 9.085620940841 | $(−0.16223011,−0.16316196)$ |
+| 0.0001 | $(4.888896444837886,0.6811946549639984)$ | 10.248861617730 / 10.248861617671 | $(−0.05091611,−0.05093188)$ |
+
+The finite work changes sign on both brackets. In the smaller-increment case the endpoint work values were approximately $-2.81\,10^{-8}$ and $+6.80\,10^{-9}$. Original-IVP scan-2 logit mismatches were at most $1.40\,10^{-13}$. The limit and both finite settings leave an explicit deficit in the exact third-match slope.
+
+```sh
+python -B scripts/falsify_k2_work_sensitivity.py --count 84 --horizon 64 --samples 100 --verify 3 --de-generations 4 --de-popsize 3 --finite
+```
+
+### 2026-11-28 — Both time-change lower bounds can be negative on a positive-lag return
+
+**FALSIFIED** for the shortcut $\max(\diamondsuit_u,\diamondsuit_v)>0$ on every positive-orientation first return. These are Track A's proposed lower bounds on $T_v-T_u$. On each decreasing path we used $i=1$ when $W_A>0$ and $i=0$ otherwise. In the path's own time the two integrands are $-D_i/F_{2,i}$ on $u$ and $-D_i/F_{1,i}$ on $v$. The integrals were split at orientation and forcing zeros. Each smooth piece was integrated with 16- and 32-point Gauss quadrature with subdivision if needed.
+
+| Matched pair from the entries above | $\diamondsuit_u$, DOP853 / Radau | $\diamondsuit_v$, DOP853 / Radau | Geometric lag |
+| --- | --- | --- | ---: |
+| 066 | +0.496333753 / +0.496333755 | +0.839457793 / +0.839457795 | +1.05409321 |
+| Diffusion gap $\times0.85$, base $\alpha_0+0.035$ | +4.79818901 / +4.79818895 | +6.39797820 / +6.39797811 | +6.66469704 |
+| Second component, $\delta_0/\delta_1=1.12545878$ | −0.00199727152354 / −0.00199727152356 | −0.00138848184838 / −0.00138848184842 | +0.00103715794 |
+
+Both bounds were negative in 260 of the 300 second-component designs. In the 164 designs around 066, the rival bound stayed positive throughout and the base bound was negative twice. In these two sets no computed lower bound exceeded the observed lag by $10^{-8}$. The simultaneous negative signs defeat positivity of the bounds as a stand-alone argument. The proposed lower-bound inequalities themselves survived.
+
+Starting the integrals at the first later synchronous node-1 crossing gives stronger results on the three named pairs. The other node was strictly ordered at that time. The restarted Radau bounds $(u,v)$ were $(+0.63753114,+0.93278371)$, $(+4.96462252,+6.51914126)$ and $(+0.000364465988,+0.000371422086)$, respectively. We also tested the exact reduced numerator $D_1(v)+r(v_0-u_0)$ over the common-$x_1$ segment between that crossing and the geometric return. All 11 dual-method replays had positive minima. The closest, the 0.00005657885 lag witness above, gave $+2.22793731\,10^{-7}$ in DOP853 and $+2.22793638\,10^{-7}$ in Radau. Its reduced quadrature gave $+0.0000565788503781$, within $1.7\,10^{-14}$ of the Radau arrival-time difference.
+
+```sh
+python -B scripts/falsify_k2_clock_warp.py --samples 144
+python -B scripts/falsify_k2_pocket_clock_zero.py --reduced-clock --samples 212 --horizon 12
+```
+
+The separate constant-weight identity from Track A uses the node logit velocities $a_i=\dot z_i^{(1)}(u)$ and $b_i=\dot z_i^{(2)}(v)$ at the same $q=x_1$. Its numerator is $N=g_0(v)(b_1-a_1)+(1-\kappa)(-b_1)(b_0-a_0)$. **Numerical PASS for $N>0$** on 38,048 sampled interior points and 928 endpoints of the 464 requalified loops. The integral of $N/[\delta_0p(q)a_1b_1]$ reproduced the observed lag on the independently replayed cases. The closest expanded-scale value was $+0.00010306214544$ at scan 2 on $r=0.13904937936568854$, $s=0.16233259281897972$, $\alpha_1=(-4.316494467150777,1.9452694124138543)$, $\alpha_2=(-5.295130506864784,1.968446018443617)$ and $x(0)=(0.0008298928567732345,0.0068911656584722735)$. At $q=0.99907598245452$ the two numerator terms were $-0.0000152475322,+0.0001356881323$. Their sum was $+0.0001204406001$ and the complete density was $+0.1718564994$. The measured lag was $+0.00175183575425$ with integration defect below $3.2\,10^{-14}$.
+
+The peak and acceleration tests used a fixed raw node order on a continuation toward $\delta_0=\delta_1$. At the closest independently confirmed positive-gap loop, $r=0.6831044248514999$, $s=0.7036593995542084$, $\alpha_1=(-6.554423704818607,1.0550485914774417)$ and $x(0)=(0.0005466557653124246,0.004399172227298792)$. The ordered offset difference was $+0.000336305522$, the initial rival logit-speed ratio was 1.007438447874, the node-0 logit acceleration was $+0.00190359737$, and both solvers found lag $+0.00256924583$. Continuing the raw ray produced an acceleration zero and an offset tie after the signs defining the proposed sector had been lost.
+
+```sh
+python -B scripts/falsify_k2_clock_density.py --named-t17 --samples 76 --finalists 3
+python -B scripts/falsify_k2_peak_boundary.py --seed peak --mode ray
+```
+
+The two time-change integrals were also recomputed after the first synchronous node-1 crossing on **all 464 loops**. Every loop had a positive node-0 gap at that crossing. Both restarted bounds were positive in every case, including all 260 where both full-interval bounds were negative. The smallest maximum of the two restarted bounds was on the 0.00005657885 lag witness. At elapsed $t_1=0.0032386735$ / $0.0032386754$, the other physical node differed by $+5.65855\,10^{-7}$. The DOP853 restarted bounds were $(+0.00004116406757,+0.00004165810809)$ and Radau gave $(+0.00004116406743,+0.00004165810794)$. Positivity here is a numerical result conditioned on reaching this ordered synchronous crossing before the geometric return. The existing node-0-first and no-node-1-return questions still matter.
