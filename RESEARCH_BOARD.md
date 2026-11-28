@@ -1034,3 +1034,34 @@ The reported denominator is positive, and $N=g_0(v)[\delta_1+r y/p(q)](1-A)$. In
 python -B scripts/falsify_k2_clock_density.py --objective ratio --samples 60 --finalists 1 --case '{"name":"density-tune-0112","rho1":0.07889434918264862,"rho2":0.13714445879544124,"alpha1":[-2.192977545324142,1.9593562355882719],"u0":[0.8915629533516908,0.9821489120168054],"tau":4.0}'
 python -B scripts/falsify_k2_warp_search.py --probes 22 --generations 3 --population 2 --samples 64 --finalists 2
 ```
+
+### 2026-11-28 — A node-0 downcross near the zero equilibrium
+
+**FALSIFIED for strict node-0 ordering from the scan-2 sign conditions alone.** Set $(r,s)=(0.36847519407008855,2.573450291306491)$, $\alpha_1=(-5.206529328056697,-3.6597358784799816)$ and $u(0)=(0.999978908007635,0.9996514116829913)$. The fitted $\alpha_2=(-4.17432839620712,-4.0413785598348815)$. At scan 2 the ordered offset ratio is 1.49585156, $p_0=0.01096007>p_1=0.01079768$, $W_A=+0.86871109$, and the logit-field jump is $(+1.06560551,-0.41554964)$. DOP853 and Radau gave scan-2 node-0 acceleration differences of $-0.419509384564155$ and $-0.419509384563804$.
+
+At elapsed $9.31337969136$, $\Delta z_0$ crosses down while $\Delta z_1=-1.46118633868$. The two endpoint values of $\Delta z_0$ on $[9.25139664804,9.31843575419]$ are $+0.01004598$ and $-0.00081947$. The common node-0 occupancy is approximately $2.17\,10^{-15}$, so the crossing is resolved in logits. Both node-1 forcings stayed negative in the original-IVP audit through elapsed 1000. Their independently computed low-wall limits are $-2.08819092141$ on the base path and $-0.43786399461$ on the rival. This pair therefore does not supply the conjunction of a downcross and a subsequent upward forcing crossing in the hard sector.
+
+Holding both rates, both initial occupancies and $\alpha_{1,0}$ fixed, add $h$ to $\alpha_{1,1}$ and refit $\alpha_2$. The dominant low-wall eigenvalues coincide at $h=0.850981737046$, and the rival's limiting node-1 forcing reaches zero at $h=0.972218620814$. At $h=0.8489817370463817$, the two ODE methods locate a downcross at 507.7457872055 and 507.7457872045 with $\Delta z_1=-1.31791151$. At $h=0.9742186208142013$, they locate an upward rival-forcing crossing at 3.27944012890 and 3.27944012886. The latter case had no resolved node-0 downcross through 1000.
+
+The separate scan-2 threshold tested was $M_\star=(1+\kappa)\theta-1-\kappa\delta_1/\delta_0-(x_0-x_1)^2/p_1$, with $\theta=(\delta_1-g_1)/\delta_0$. Of 132 distinct qualifying designs none achieved $M_\star>0$. The closest had $(r,s)=(0.450777890808568,2.4737137108566616)$, $\alpha_1=(-0.6284439239315199,0.7584335824664129)$, $\alpha_2=(-2.0304857834648686,5.200638540609342)$ and $u(0)=(0.9917547979338845,0.9969898179576614)$. Both methods gave $M_\star=-0.010961842533$, $g_0/\delta_0=0.03181845$ and $\Delta\ddot z_0(1)=-0.00546901819$. Both node-1 forcings subsequently crossed upward, with the rival first at 6.0721017091. No node-0 downcross was resolved through 12. Neither finite example supplies a third vector match.
+
+```sh
+python -B scripts/falsify_k2_scan_gateway.py --count 64 --generations 5 --popsize 2 --plane-refits 4 --horizon 12 --samples 180 --replay 2
+python -B scripts/falsify_k2_scan_gateway.py --wall-follow --wall-horizon 1000 --slow-threshold-bracket .8 1.2 --slow-shifts .88 .95 1.02 1.12 --samples 420
+```
+
+### 2026-11-28 — Signed clock density at a negative boundary derivative
+
+**Numerical PASS for $N>0$ on the verified positive-gap loops in the targeted search.** Track A's boundary derivative tests the sign at $g_0(x_2)=0$. Its dimensionless bracket is
+$$
+B_\partial=\rho_A\frac{(1-\kappa)\beta^2+2\kappa\beta\theta-\kappa\theta^2}{\theta[\kappa\theta+(1-\kappa)\beta]}-\beta,\qquad
+\beta=\delta_1/\delta_0,\quad \rho_A=1+(x_0-x_1)^2/p_1.
+$$
+Of 390 designs, 89 qualifying positive-gap returns were resolved in the large-$\delta_0/\delta_1$ sector, including 81 with $B_\partial<0$ and 27 with $0<g_0(x_2)/\delta_0<0.005$. All 9,701 sampled numerators were positive, including 2,047 points near scan 2. These are fitted pairs at finite positive $g_0(x_2)$.
+
+The largest $A$ was 0.42192762555 in both DOP853 and Radau. Use $(r,s)=(0.019171253225805113,0.03332597550169855)$, $\alpha_1=(-2.4428400238882215,1.9192865301813447)$, $\alpha_2=(-2.462633036119056,3.635330523179904)$ and $u(0)=(0.9114424654659051,0.9952366433391764)$. Here $B_\partial=-17.58411$ and $g_0/\delta_0=0.00932483$. At $q=0.9945521690$, the numerator was $+0.00584253275$. The elapsed return clocks were $(1.384276925773,1.460607625060)$ and $(1.384276925791,1.460607625081)$ in the two methods. Across 11 additional loops at fixed $(r,s)=(0.07889434918264862,0.13714445879544124)$ the boundary bracket stayed negative. The closest fixed-rate pair had $g_0/\delta_0=0.003363586$ and $A=0.25170939294$, at $\alpha_1=(-1.175546896473844,2.9728435697598368)$ and $u(0)=(0.9822296930062318,0.9974890176443374)$. The two clocks differed by $+0.987743896$. In the near-diagonal controls, a fit with $\theta=0.98878418$ and nonuniform scan-1 history gave $B_\partial=+0.01187003$ and no verified return through 10. The sign on untested paths and at the actual $g_0=0$ limit remains open.
+
+```sh
+python -B scripts/falsify_k2_density_boundary.py --seed 20261223 --count 268 --tune 118 --samples 68 --finalists 1 --horizon 10
+python -B scripts/falsify_k2_density_boundary.py --directed-only --samples 76 --finalists 1 --horizon 10
+```
