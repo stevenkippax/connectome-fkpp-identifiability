@@ -677,3 +677,50 @@ python scripts/falsify_k2_uniform_continuation.py --mode inward --stationarity-o
 python scripts/falsify_k2_uniform_continuation.py --mode inverse --stationarity-only --verify --b-target 4.5 --b-target 5 --b-target 6 --b-target 8 --b-target 12 --b-target 20
 python scripts/falsify_k2_uniform_continuation.py --taylor-point 25 -15.60856279744170627652722198222357726954497354142424 -15.83154226597658764186248248361889285580782253494412 25.35714285714285714491407306806585584497019787717793 --taylor 48 --taylor-check-digits 68 --taylor-b-step .5 --taylor-target 26 --taylor-target 28
 ```
+
+### 2026-11-28 — A return within 0.26% of the exact third-match slope
+
+At a common state, the signed-work return must have $Q'=\|D(u)\|^2=\|D(v)\|^2$, where $D=F_2-F_1$. Define $M_{\min}=Q'/\min(\|D(u)\|^2,\|D(v)\|^2)$ and $M_{\rm mean}=2Q'/(\|D(u)\|^2+\|D(v)\|^2)$. **Numerical PASS** for $M_{\min}<1$ at the resolved upward returns in these populations. Five rounds of recentered differential evolution resolved 389 upward returns in 420 evaluations, with both slope defects negative and both separate potential gaps positive. An additional projection search resolved 145 upward returns in 168 evaluations. Counts are of evaluations, including reused starting points.
+
+The closest independently refitted case had $(r,s)=(0.001069720550249709,0.0015759934073562804)$, $\alpha_1=(4.2650020747431725,0.5699625672043714)$, $u(0)=(0.003022511796278246,0.0013503346967332483)$ and $\alpha_2=(4.265472436462476,0.5594886447125259)$ from the scan-2 shot. The upward return is the root of $Q(1+\tau)$ on $[16.99,17.77]$. Both independent original-IVP refits give $M_{\min}=0.997403302569$, $M_{\rm mean}=0.997402679787$ and a physical gap of $1.3984562900\,10^{-6}$.
+
+| Original-IVP measurement | DOP853, $10^{-12}/10^{-14}$ | Radau, $10^{-13}/10^{-15}$ |
+| --- | ---: | ---: |
+| Elapsed $\tau$ | 17.682588608696925 | 17.682588608700065 |
+| $Q'$ | $1.03255110518054\,10^{-8}$ | $1.03255110517618\,10^{-8}$ |
+| $J_u$ | $-2.68949606710\,10^{-11}$ | $-2.68949606719\,10^{-11}$ |
+| $J_v$ | $-2.68820325312\,10^{-11}$ | $-2.68820325322\,10^{-11}$ |
+| Scan-2 logit mismatch | $2.74\,10^{-13}$ | $1.16\,10^{-13}$ |
+
+We also tested $G_j=1-M_{\rm mean}-[E_j/(\|\overline F_j\|\,\|v-u\|)]^2$, where $E_j=\Phi_j(v)-\Phi_j(u)$ and $\overline F_j$ is the segment-average physical field. **FALSIFIED** for $G_2>0$ on upward returns. On the pair above $G_2=-0.00003855845676$ and $-0.00003855845599$. The $G_1$ version survived these 145 upward returns. Its closest replay gave $+0.00005261326302$ and $+0.00005261326377$. Both potentials remained positive in this example. A separate first search for returns with base growth magnitude ratio 1.5–6 and both physical speeds appreciable on both paths resolved 65 upward events in 84 evaluations. None met the physical-speed filter, so that search gives no sign verdict in the doubly moving sector.
+
+Exact single-case reproduction, including independent scan-2 fits and root refinement:
+
+```sh
+python scripts/falsify_k2_work_slope.py --case '{"name":"sharp-projection","rho1":0.001069720550249709,"rho2":0.0015759934073562804,"alpha1":[4.2650020747431725,0.5699625672043714],"u0":[0.003022511796278246,0.0013503346967332483],"tau":17.6825886087}' --bracket 16.99 17.77
+```
+
+### 2026-11-28 — Testing two potential equalities where the Prover’s velocities straddle
+
+Set $W_A(x)=\delta_1\dot z_{1,0}(x)-\delta_0\dot z_{1,1}(x)$ and $\widetilde Q=\sum_i\delta_i[\psi(v_i)-\psi(u_i)]=\kappa E_2-E_1$, with $\psi(x)=x^2/2-x^3/3$. A common state gives $Q=\widetilde Q=0$. We targeted the sector $W_A(u)W_A(v)<0$ on strict same-sign, aligned decreasing paths, especially after the smaller-$\delta$ forcing crosses upward. Among 246 fitted designs through elapsed time 36, 201 qualified, 65 had an upward forcing crossing, and 47 entered the straddling sector. Six designs entered that sector after the forcing crossing. The 2,322 usable samples inside straddling windows included 350 after the forcing crossing. **Numerical PASS** for exclusion of a simultaneous return in this search. Neither scalar had an individually sign-bracketed zero inside an observed straddling window. Sampling can miss a tangency or a short window.
+
+For a joint distance, take the maximum of the absolute segment-normalized $Q$ and $\widetilde Q$. Replaying 14 selected times from the six post-crossing designs confirmed two distinct cases after identifying node and particle-hole reflections. The smallest verified distance was **0.999854314787915**. At $(r,s)=(0.20698085790874357,0.43624475269900187)$, $\alpha_1=(-1.6924339242616044,2.163859997355937)$, $\alpha_2=(-1.9671955262176795,5.235836277551701)$ and $u(0)=(0.8880293188187148,0.973394772619053)$, the forcing crosses at $\tau=0.68090971197$. At $\tau=5.014839986759411$ the two normalized values are $+0.998741745764$ and $+0.999854314788$. Both original methods retain $W_A(u)\simeq+3.43\,10^{-8}$, $W_A(v)\simeq-1.23781\,10^{-4}$ and a state gap of 0.09433168. A smaller preliminary distance of 0.931732 failed the independent Radau straddling check.
+
+A second pair gave 0.999999221234137 at $\tau=7.459153347524828$, for $r=0.035760910204478226$, $s=0.13795766429942094$, $\alpha_1=(-1.6375967601875545,4.605405271772547)$, $\alpha_2=(-1.9336679659270448,17.95618448787879)$ and $u(0)=(0.5630607795047189,0.9645968414007916)$. The two methods retained the opposite $W_A$ signs at this interior window time. Separate runs use DOP853 at $10^{-12}/10^{-14}$ and Radau at $10^{-13}/10^{-15}$.
+
+```sh
+python scripts/falsify_k2_regime_a.py --count 192 --seed 20261129 --samples 224 --horizon 36 --c7b-neighborhood > /tmp/k2-regime-a.jsonl
+python scripts/falsify_k2_work_straddle.py --input /tmp/k2-regime-a.jsonl --horizon 36 --samples 192 --replay 2 --sweep 1 > /tmp/k2-straddle.jsonl
+python scripts/falsify_k2_work_straddle.py --replay-scout /tmp/k2-straddle.jsonl --horizon 36 --samples 192 --replay 2
+```
+
+### 2026-11-28 — The closest monotone orbit with a genuine velocity switch
+
+**Numerical PASS for the C12a chord bound on this search.** Of 3,500 tied-speed designs, 1,801 were accepted, 1,651 changed the dominant speed coordinate, and 1,096 combined that change with coordinatewise strict monotonicity. The tightest switching monotone orbit gave $\|\dot z(1)\|_\infty /\|z(1)-z(0)\|_\infty=0.99999999992897770891878285182245$. The unscaled chord exceeds the terminal speed by $1.79802322678868\,10^{-10}$. For this single-flow test, one may reflect the recorded decreasing orbit to obtain the increasing representative below.
+
+Use $r=0.004120355245370179$, $\alpha=(2.531593436850118,2.531671434867502)$, $x(0)=(0.998277542663168167,0.9982937408205084062)$ and interval $[0,1]$. The interior tie is at $t_*=0.580088625727733193785992225030$, with $x(t_*)=(0.99960287031308908328,0.99960660987100682802)$ and both logit speeds $2.53163225144675229855$. The final state is $(0.99986279698189168289,0.99986408928213712610)$. The signed difference of absolute logit speeds changes from $-4.60708156537\,10^{-12}$ initially to $+9.01489459181\,10^{-13}$ finally. DOP853 and Radau gave ratios 0.9999999999289777 and 0.9999999999289756. Because subtracting those nearly equal speeds loses precision, 40- and 60-digit physical Taylor integrations independently refined the tie in $[0.57,0.60]$ and reproduced the quoted ratio. This is a true within-interval switch, distinct from the earlier tight short chord whose switch preceded its measurement window.
+
+```sh
+python scripts/falsify_k2_secant_operator.py --design tie --seed 20261130 --count 3500
+python scripts/falsify_k2_speed_precision.py --dps 40 60
+```

@@ -281,9 +281,66 @@ def _replay_sample(case, tau, horizon, samples):
     return rows
 
 
+def _replay_scout(path, horizon, samples, target, emit):
+    """Replay saved post-forcing candidates, with interior times as a fallback."""
+    candidates, midpoints = [], []
+    with open(path) as stream:
+        for line in stream:
+            row = json.loads(line)
+            candidate = row.get("sampled_nearest", {}).get("straddle_after_g_up")
+            if row.get("stage") != "eligible" or candidate is None or not row.get("g_up"):
+                continue
+            case = AttackCase(**row["case"])
+            chart = AttackCase(**row.get("normalized_case", row["case"]))
+            # Treat particle-hole and node reflections of a saved control as one case.
+            case_key = (chart.rho1, chart.rho2, *chart.alpha1, *(round(x, 14) for x in chart.u0))
+            candidates.append((candidate["max_abs_angle"], case, case_key, candidate["tau"], "saved-nearest"))
+            for left, right in row["straddle_windows"]:
+                lower, upper = max(left, row["g_up"][0]), min(right, horizon)
+                if lower < upper:
+                    midpoints.append((candidate["max_abs_angle"], case, case_key, (lower + upper) / 2, "window-midpoint"))
+
+    seen, accepted_cases = set(), set()
+    verified, attempted = [], 0
+    for group in (candidates, midpoints):
+        for scout_distance, case, case_key, tau, source in sorted(group, key=lambda entry: entry[0]):
+            if case_key in accepted_cases or (case_key, tau) in seen or not FLOOR <= tau <= horizon:
+                continue
+            seen.add((case_key, tau))
+            attempted += 1
+            replays = _replay_sample(case, tau, horizon, samples)
+            issues = [f"{row['method']}: {row['error']}" for row in replays if "error" in row]
+            if not issues:
+                if any(not row["g_up"] or tau <= row["g_up"][0] for row in replays):
+                    issues.append("post-upward forcing sector not reproduced")
+                for key in ("W_A_u", "W_A_v"):
+                    a, b = (row[key] for row in replays)
+                    if a * b <= 0. or min(abs(a), abs(b)) <= 4 * abs(a - b):
+                        issues.append(f"{key} sign is unresolved across solvers")
+                if any(abs(replays[0][key] - replays[1][key]) > 1e-6 for key in ("Q_angle", "tilde_Q_angle")):
+                    issues.append("joint distances do not agree across solvers")
+            result = {"stage": "scout-sample-replay", "case": case._asdict(), "tau": tau,
+                      "source": source, "saved_case_nearest_distance": scout_distance,
+                      "verified": not issues, "issues": issues, "original_replays": replays}
+            if not issues:
+                result["verified_joint_distance_upper"] = max(abs(row[key]) for row in replays
+                                                               for key in ("Q_angle", "tilde_Q_angle"))
+                verified.append(result)
+                accepted_cases.add(case_key)
+            emit(result)
+            if len(verified) >= target:
+                break
+        if len(verified) >= target:
+            break
+    emit({"stage": "scout-replay-summary", "saved_post_up_rows": len(candidates), "attempted": attempted,
+          "verified": len(verified), "target": target,
+          "smallest_verified": min(verified, key=lambda row: row["verified_joint_distance_upper"], default=None)})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", action="append", default=[], help="geometry or tuned Regime A JSONL")
+    parser.add_argument("--replay-scout", metavar="PATH", help="replay saved post-g_small scout samples without a resweep")
     parser.add_argument("--horizon", type=float, default=36.)
     parser.add_argument("--samples", type=int, default=180)
     parser.add_argument("--replay", type=int, default=2, help="finalists per sector, level and direction")
@@ -298,6 +355,12 @@ def main():
 
     def emit(row):
         print(json.dumps(row, allow_nan=False), flush=True)
+
+    if args.replay_scout:
+        if args.replay < 1 or args.input:
+            parser.error("--replay-scout requires at least one replay and no new --input")
+        _replay_scout(args.replay_scout, args.horizon, args.samples, args.replay, emit)
+        return
 
     counts, finalists, sample_minima, seen = Counter(), {}, {}, set()
     for case in _cases(args.input, not args.no_reference_cases):
