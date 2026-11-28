@@ -772,3 +772,51 @@ The two solvers used original unreset IVPs at $10^{-12}/10^{-14}$ and $10^{-13}/
 ```sh
 python scripts/falsify_k2_clock_work.py --samples 320
 ```
+
+### 2026-11-28 — A genuine positive-orientation return in the remaining geometric case
+
+**FALSIFIED** for the proposed geometric exclusion that $W_A(x_2)>0$, $g_{\rm small}(x_2)<0$ and $p_0(x_2)>p_1(x_2)$ prevent the decreasing paths from meeting again. They meet at **different** known times. In the normalized chart take $r=0.20698085790874357$, $s=0.43624475269900187$, $\alpha_1=(-1.6924339242616044,2.163859997355937)$, $\alpha_2=(-1.9671955262176781,5.2358362775516225)$ from the scan-2 shot and $u(0)=(0.8880293188187148,0.973394772619053)$. At scan 2, $\delta=(0.75907755683,0.32033695376)$, $g=(+0.0545215123,-0.1921465268)$, $(p_0,p_1)=(0.22764036,0.02296425)$ and $W_A=+0.14744573546$. The small forcing crosses upward after 0.680909712.
+
+The two original IVPs reach $(0.21950903556,0.93680359209)$ at the elapsed times below. The normalized transverse determinant at the return is $-0.0215595$ and $W_A=-0.00350200737$. The 320 interior matched-$x_1$ probes gave $0.0001544764\le v_0(x_1)-u_0(x_1)\le0.01958370$. The shared scan itself was excluded by requiring a return after elapsed 0.001 on both clocks and a phase departure beyond the independent scan-2 fitting error.
+
+| Original-IVP clock | $t_u$ | $t_v$ | $t_v-t_u$ |
+| --- | ---: | ---: | ---: |
+| DOP853, $10^{-12}/10^{-14}$ | 1.61195647792840 | 2.66604968986623 | $+1.05409321193783$ |
+| Radau, $10^{-13}/10^{-15}$ | 1.61195647783866 | 2.66604968933743 | $+1.05409321149877$ |
+
+The direct clock numerator $s y+D_1(u)$ **changes sign**, from $-0.004412500618$ at the shared scan to positive values as large as $+0.01741930657$. It vanishes at $x_1=0.969237322876$ on both solvers. The complete logit integration-by-parts integrand was positive on all 322 probes, spanning $[2.26171635,239.07946374]$. Its two integrated terms were $+0.92224803837$ and $+0.13184517313$ in Radau. Independent quadrature recovered that solver’s observed lag to $3.8\,10^{-13}$ for the direct identity and $9.7\,10^{-14}$ for the logit identity. This witness leaves the sign of the **total** lag in the general pocket open.
+
+A new screen of 244 fitted records found 169 ordered, aligned pairs with positive initial $W_A$, including 63 saved small-forcing upward crossings. Through elapsed 100, a resolved negative $W_A$ occurred on the base path in 19 designs, on the other path in three and on both in three. Only the named pair produced a sign-bracketed first return in the targeted orientation. Eight diffusion-gap continuations of this pair gave three qualifying positive lags. With $s=0.5279503106151052$ and the same normalized base inputs, $\alpha_2=(-2.078068988798411,6.550289760803361)$ and the closest lag in that continuation was $+0.825140261177$ and $+0.825140261261$ at Radau elapsed times $(1.350498103421,2.175638364682)$.
+
+```sh
+python scripts/falsify_k2_regime_a.py --count 192 --seed 20261129 --samples 224 --horizon 36 --c7b-neighborhood > /tmp/k2-regime-a.jsonl
+python scripts/falsify_k2_lag_sign.py --geometry /tmp/k2-regime-a.jsonl --geometry-horizon 100 --samples 96 --verify 2
+python scripts/falsify_k2_clock_work.py --case upward-pocket --samples 320
+```
+
+### 2026-11-28 — The terminal-fast coordinate can lose to its own chord
+
+For C12a, the simpler claim that the terminal-fast node's **own** chord exceeds its terminal speed is **FALSIFIED** in both monotone branches. Orient the flow to increasing logits and label the terminal-fast node 1. Write $v_*=\dot z_1(h)$ and $c_i=(z_i(h)-z_i(0))/h$. In 1,096 monotone switching orbits, 16 had $c_1<v_*<c_0$ (5 of 503 Branch I and 11 of 593 Branch II). No orbit had both chords below $v_*$. All six selected winners replayed with an original logit DOP853 solve and a separate physical Radau solve.
+
+| Branch, $h=1$ | $r$ | $\alpha$ | $x(0)$ | $v_*$ | $(c_0-v_*,c_1-v_*)$ |
+| --- | ---: | --- | --- | ---: | --- |
+| I | 0.47979030924531707 | $(-8.584781631886266,0.5030720731102218)$ | $(0.0037451857348501935,0.08599710484008127)$ | 0.00579820487346 | $(+0.198759803974,-0.000433989844)$ |
+| II | 0.9667389883454423 | $(9.234803261048743,1.6799788746982567)$ | $(0.10479445006468638,0.390497154170659)$ | 2.6497690379751 | $(+3.577506453598,-0.305198409469)$ |
+
+The two methods reproduced the Branch II speed switch at $t=0.88727362250$ and both chord margins within $3\,10^{-13}$. Splitting the chord at the tie gives node-1 excess $A_1=0.002160123633$ and deficit $D_1=0.307358533102$. The other node covers that deficit. Native Track A subsequently supplied an analytical argument for the full two-node maximum-chord inequality and finite C3a. The official Pass 3 at `7ffef3c` records the general-graph two-rate chord bound and a reduction of the infinitesimal K₂ problem. The full finite C0 is open.
+
+```sh
+python scripts/falsify_k2_chord_deficits.py --seed 20261130 --count 3500 --replay 3
+```
+
+### 2026-11-28 — Calibrating independent clocks at a geometric intersection
+
+A direct C0 search now evolves two uncalibrated flows from the same initial state and tracks two further transverse geometric intersections. Let the original arrival times be $(T_{u,1},T_{v,1})$ and $(T_{u,2},T_{v,2})$. Multiplying each model’s diffusion and growth parameters by its own first arrival time synchronizes its first two scans at 0 and 1. The second intersection would be a third match if $L=T_{v,2}/T_{v,1}-T_{u,2}/T_{u,1}=0$. The search enforces separated interior events, ordered distinct canonical diffusivities, bounded canonical growth and the initial-state exclusions. It compares full state vectors again at equal canonical times. An event can leave its tracking window as parameters vary.
+
+Three families with 26 continuation directions each produced 230, 405 and 339 connected parameter checkpoints. All three kept $L>0$ on their tracked arcs. The closest independently replayed values in the three expanded sweeps were $+0.0237090271$, $+0.0188111636$ and $+0.0165134062$. For the last one, the canonical parameters from DOP853 were $(r,s)=(0.07839447764241984,0.24077201885505975)$, $\alpha_1=(2.5946989919428134,-1.810754215518615)$, $\alpha_2=(2.6392133714921835,-1.8259767243844254)$ and $x(0)=(0.24,0.76)$. The two elapsed times after scan 2 were 0.06130519817 and 0.07781860437. At the base time the simultaneous physical mismatch was $(-0.00420193727,+0.00453183976)$. DOP853 and Radau returned $L=+0.016513406203$ and $+0.016513406160$. These finite continuations leave C0 open.
+
+```sh
+python scripts/falsify_k2_phase_clock.py --family c7b --span .62 --steps 12 --random-directions 20 --seed 20261130
+python scripts/falsify_k2_phase_clock.py --family mixed035 --span .62 --steps 12 --random-directions 20 --seed 20261130
+python scripts/falsify_k2_phase_clock.py --family mixed020 --span .62 --steps 12 --random-directions 20 --seed 20261130
+```
