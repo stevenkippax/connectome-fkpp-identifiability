@@ -398,3 +398,25 @@ python scripts/falsify_k2_contrast_slice.py --stiff-precision 55
 python scripts/falsify_k2_contrast_slice.py --stiff-equilibrium-mean --mean-epsilon .004
 python scripts/falsify_k2_contrast_slice.py --stiff-precision 55 --stiff-mean-offset=0
 ```
+
+### 2026-11-28 — Matching the terminal logit mean instead of its contrast
+
+**The dual C8 sign test passes this search.** At a later equality of logit means, let $\Delta c/2$ be the terminal half-contrast gap and $b_{\rm eq}=\rho_1(f_0(u(0))-f_1(u(0)))/2$. All 36 temporal mean crossings on 96 accepted pairs had $(b-b_{\rm eq})\Delta c/2<0$. A separate search used 637 scan-2 fits on 49 fixed-$b$ slices in seven families. All 42 nonstationary mean roots had a negative product. On the seven $b=b_{\rm eq}$ slices only the excluded stationary roots were located within the sampled growth interval. A global argument would also have to cover that exceptional slice.
+
+For an ordinary time root take $(\rho_1,\rho_2,\alpha_1,u(0))=(0.02,0.06,(0.6,-0.4),(0.24,0.76))$, $\alpha_2=(0.521376531091647,-0.318719266105058)$. DOP853 at `1e-12/1e-14` and Radau at `1e-13/1e-15` gave $\tau=0.3494801303214,0.3494801303223$ and products $-0.00691386662346,-0.00691386662348$. This pair also had two further mean matches at elapsed times 3.46503 and 8.29001. Its contrast gap was nonzero at all three.
+
+The two least resolved near-stationary cases in the seven-family sweep used $(\rho_1,\rho_2,u(0),\tau)=(4.5,4.9,(0.02,0.11),0.16)$. The following are independent 36-digit refits from the original initial states. Each pair $(A,b)$ represents $\alpha=(A+b,A-b)$.
+
+| $b-b_{\rm eq}$ | $(A_1,b_1)$ | $(A_2,b_2)$ | $\Delta c/2$ | Sign product |
+| ---: | --- | --- | ---: | ---: |
+| −0.02 | (−8.281745227111487, −12.420069833857956) | (−9.017900358410304, −13.524076041311772) | $+7.98422984791\,10^{-15}$ | $-1.59684596958\,10^{-16}$ |
+| +0.02 | (−8.244650097901771, −12.380069833857956) | (−8.977507884381908, −13.480520485756681) | $-8.58646563491\,10^{-15}$ | $-1.71729312698\,10^{-16}$ |
+
+The scan-2 occupancy defects were below $2.44\,10^{-38}$ and the scan-3 mean defects below $3.38\,10^{-37}$. An even stiffer near-miss had $(\rho_1,\rho_2,u(0),\tau)=(24,24.1,(0.22,0.65),0.001)$, $(A_1,b_1)=(-0.0001688943319870572761,-0.25)$ and $(A_2,b_2)=(-0.0001695980583703366646,-0.25104166666666666668)$. Its apparent double-precision zero resolved to $\Delta c/2=-1.03158672803881\,10^{-23}$, with scan-2 occupancy defect $1.69\,10^{-39}$ and scan-3 mean defect below $5.03\,10^{-40}$.
+
+```sh
+python scripts/falsify_k2_contrast_time.py --match mean --only rank-reversal-after-match --bracket .3418409090909091 .35366648056805
+python scripts/falsify_k2_stiff_match.py --c8 --eta .02 .15 .8 --A-samples 9 --A-span 6 --verify 4
+python scripts/falsify_k2_stiff_match.py --c8 --only both-low --eta .02 --verify 0 --taylor 36
+python scripts/falsify_k2_stiff_match.py --rho 24 --tau .001 --b=-.25 --taylor 36
+```

@@ -477,6 +477,10 @@ class PairResult:
         """Integrated logit difference at elapsed times since the common restart."""
         return _from_phase(_at(self._dense, t)[2:])
 
+    def contrast_difference_at(self, t):
+        """Return (zv0-zv1)-(zu0-zu1) directly from the integrated phase gap."""
+        return -_at(self._dense, t)[3]
+
     def difference_at(self, t):
         """Occupancy difference at elapsed times since the common restart."""
         return _pair_difference(_at(self._dense, t))
