@@ -663,3 +663,17 @@ A strict contact diagnostic held for all 203 nonuniform and 41 uniform-heterogen
 ```sh
 python scripts/falsify_k2_tangent_predecessor.py --count 240 --seed 20261130 --horizon 20 --samples 100 --verify-count 8
 ```
+
+### 2026-11-28 — A terminal contrast match below double precision
+
+For $r=7$, $s=7.1$, $u(0)=(0.22,0.65)$ and $\tau=0.01$, write $\alpha_1=(A+b,A-b)$ and $\alpha_2=(A_2+b_2,A_2-b_2)$. We fitted scan 2 and the half-contrast of the terminal logits. Continuing in $b$ took the fit around the fold in $A$. The terminal half-mean gap stayed positive. At $b=8$ the original DOP853/Radau refits gave $+2.52780324804\,10^{-7}$ and $+2.52780327323\,10^{-7}$. At $b=10.76576280399$, $A$ crosses its initial-equilibrium mean value, but $b$ exceeds its equilibrium value by 26.1515 and the initial speed is 7.45217. The fitted path continues through this point. At $b=20$ the double-precision mean is at the numerical floor. A 48-digit refit in physical coordinates gives $+1.04790125962237\,10^{-14}$.
+
+The same physical Taylor continuation through $b=28$ gave $A=-18.64706422614186882238$, $A_2=-18.91345085794389551929$, $b_2=28.40000000000000000000679$. Define these values by satisfying both scan-2 equations and the scan-3 logit half-contrast equation on the continued branch. The scan-2 physical residual was below $3.2\,10^{-56}$ at 48 digits. The initial speed is 14.3827 and all four growth rates are inside the box. The scan-3 half-mean gap was $+3.84756089934313069715357\,10^{-21}$ at both 48 and 68 digits. The two physical coordinate differences were $+8.79307243982\,10^{-22}$ and $+1.76304861086\,10^{-22}$. **C0 remains open.**
+
+On a different continuation, fixing $A=-1$ and moving the initial logit half-contrast toward zero took 44 accepted steps without a change of the terminal mean sign. At initial logit half-contrast $-0.002$, the branch from the original witness has $b=1.90332016727$. Its original-IVP terminal mean gaps were $+6.32353524410\,10^{-6}$ and $+6.32353519536\,10^{-6}$. The small-contrast root with $b\approx-0.0279983$ belongs to a different branch in this slice.
+
+```sh
+python scripts/falsify_k2_uniform_continuation.py --mode inward --stationarity-only --verify
+python scripts/falsify_k2_uniform_continuation.py --mode inverse --stationarity-only --verify --b-target 4.5 --b-target 5 --b-target 6 --b-target 8 --b-target 12 --b-target 20
+python scripts/falsify_k2_uniform_continuation.py --taylor-point 25 -15.60856279744170627652722198222357726954497354142424 -15.83154226597658764186248248361889285580782253494412 25.35714285714285714491407306806585584497019787717793 --taylor 48 --taylor-check-digits 68 --taylor-b-step .5 --taylor-target 26 --taylor-target 28
+```
