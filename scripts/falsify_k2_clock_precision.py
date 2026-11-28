@@ -113,6 +113,37 @@ def _inverse_node1(orbits, fields, clocks, x, goal):
     return states[1][0]-states[0][0], tuple(times)
 
 
+def initial_bound(case, digits):
+    """Refit the base clock to the rival endpoint and probe equal-occupancy gaps."""
+    with mp.workdps(digits+12):
+        r, s = (mp.mpf(case[key]) for key in ("rho1", "rho2"))
+        start, b = (tuple(map(mp.mpf, case[key])) for key in ("u0", "alpha2"))
+        goal = mp.power(10, -digits+3)
+        a, end, _, defect = _shot(start, s, r, b, goal)
+        delta = [r/s*bi-ai for ai, bi in zip(a,b)]
+        speed = [-v/(x*(1-x)) for v,x in zip(_velocity(start,s,b),start)]
+        order = sorted((0,1), key=lambda i:delta[i], reverse=True)
+
+        def callbacks(rate,growth):
+            def orbit(t):
+                state = taylor_flow(start,rate,growth,t)
+                return tuple(state[i] for i in order)
+            return orbit, lambda x:_velocity(x,rate,tuple(growth[i] for i in order))
+
+        u, v = callbacks(r,a), callbacks(s,b)
+        axis = order[1]
+        samples = []
+        for numerator in (1,2,4,6,7):
+            fraction = mp.mpf(numerator)/8
+            q = start[axis]+fraction*(end[axis]-start[axis])
+            gap, times = _inverse_node1((u[0],v[0]),(u[1],v[1]),(fraction,fraction),q,goal)
+            samples.append([mp.nstr(x,digits) for x in (q,gap,*times)])
+        return dict(case=case,digits=digits,alpha1=[mp.nstr(x,digits) for x in a],
+                    scan2_defect=mp.nstr(defect,digits),order=order,
+                    Rmax_over_Rloop=mp.nstr(r/s+max(delta)/max(speed),digits),
+                    phase_samples_q_gap_uclock_vclock=samples)
+
+
 def uniform_loops(gap_text, digits, family="reference"):
     """Replay two consecutive common points on one nearly homogeneous pair."""
     with mp.workdps(digits+12):
@@ -313,6 +344,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--fractions",nargs="+",help="endpoint and/or exact ray fractions")
     modes.add_argument("--gap-factors",nargs="+",help="shrink only s-r on the second-pocket reference")
+    modes.add_argument("--leg-case",help="decimal JSON with rho1,rho2,u0 and alpha2 for a one-unit transit")
     modes.add_argument("--uniform-gaps",nargs="+",help="initial logit gaps for the fixed-rate, two-return control")
     parser.add_argument("--uniform-family",choices=UNIFORM_CONTROLS,default="reference",
                         help="double-return family for --uniform-gaps")
@@ -320,6 +352,11 @@ def main():
     args = parser.parse_args()
     if any(digits < 28 or digits > 100 for digits in args.digits):
         parser.error("use 28–100 requested decimal digits")
+    if args.leg_case:
+        case = json.loads(args.leg_case,parse_float=str)
+        for digits in args.digits:
+            print(json.dumps(initial_bound(case,digits)),flush=True)
+        return
     if args.uniform_gaps:
         for gap in args.uniform_gaps:
             for digits in args.digits:
