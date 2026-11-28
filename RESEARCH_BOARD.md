@@ -986,3 +986,51 @@ python -B scripts/falsify_k2_peak_boundary.py --seed peak --mode ray
 ```
 
 The two time-change integrals were also recomputed after the first synchronous node-1 crossing on **all 464 loops**. Every loop had a positive node-0 gap at that crossing. Both restarted bounds were positive in every case, including all 260 where both full-interval bounds were negative. The smallest maximum of the two restarted bounds was on the 0.00005657885 lag witness. At elapsed $t_1=0.0032386735$ / $0.0032386754$, the other physical node differed by $+5.65855\,10^{-7}$. The DOP853 restarted bounds were $(+0.00004116406757,+0.00004165810809)$ and Radau gave $(+0.00004116406743,+0.00004165810794)$. Positivity here is a numerical result conditioned on reaching this ordered synchronous crossing before the geometric return. The existing node-0-first and no-node-1-return questions still matter.
+
+### 2026-11-28 — A small field jump can precede a finite-time geometric return
+
+**FALSIFIED for the original unrestricted near-contact scaling (T18B).** Let $D=F_2-F_1$, $x_2=u(1)=v(1)$ and $L=T_v-T_u$ at a later common point reached at elapsed times $T_u,T_v$. The scan-2 field difference can tend to zero while the time to the common point stays bounded away from zero. In this family the lag is positive and first order in the diffusion gap. Antigravity acknowledged that a short-return or suitable nondegeneracy hypothesis is needed for the proposed local expansion.
+
+Use $r=0.1312650517428685$, $s=r+c(0.1785491357164557-r)$, $\alpha_1=(-4.676307636654071,2.1290599034980984)$, $u(0)=(0.0012727163835445131,0.011617056788524831)$ and the unique scan-2 shot for $\alpha_2$. Times below are elapsed from scan 2. Each fit and each pair of arrival times were independently recomputed at 32 and 48 decimal digits in the physical ODE.
+
+| $c$ | $\|D(x_2)\|_2$ | $T_u$ | $L$ | $L/(s-r)$ |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.01 | $1.95064118\,10^{-6}$ | 0.721768963779 | $+2.63353527\,10^{-5}$ | 0.0556960197 |
+| 0.001 | $1.95546010\,10^{-7}$ | 0.725412501586 | $+2.66150223\,10^{-6}$ | 0.0562874863 |
+| 0.0001 | $1.95594651\,10^{-8}$ | 0.725778134396 | $+2.66432116\,10^{-7}$ | 0.0563471032 |
+| 0.00001 | $1.95599519\,10^{-9}$ | 0.725814710487 | $+2.66460328\,10^{-8}$ | 0.0563530696 |
+
+At the last point $\alpha_2=(-4.67633048202668123327,2.12906038392632012907)$, both limiting scan-2 velocities in the decreasing chart are approximately $(-0.14592291,-0.00289117)$, and the maximum-norm distance from scan 2 to the common point is 0.18680. The interval for the rival clock begins $2.33153\,10^{-8}$ after the interval for the base clock ends. The largest difference in $L$ between precisions across the four rows was $2.51\,10^{-37}$. The signed transverse determinant $\det(F_1,D'F_1)$ at scan 2 shrank from $2.83586\,10^{-7}$ to $2.86324\,10^{-10}$ across these rows.
+
+The independent scan-constrained first variation $y=\partial_s v|_{s=r}$ gives a second test of the limit. In the original node order $\det(F_1,y)$ changes sign on $[0.70,0.75]$ from $-2.91938\,10^{-5}$ to $+3.21374\,10^{-5}$. DOP853 and Radau place its zero at 0.72581877464146 and 0.72581877464138, with derivative $+0.001230328818$. At that zero both give $-F_1\cdot y/\|F_1\|^2=+0.05635373259525$, consistent with the finite lag ratios. Original-IVP DOP853 and Radau also resolve the finite geometric returns at $c=0.1,0.02,0.01$.
+
+### 2026-11-28 — Both forcing-sum signs at an exactly diagonal second scan
+
+**FALSIFIED for the T19 auxiliary identity $g_0(x_2)+g_1(x_2)=0$ at every $x_2=(q,q)$.** Take $r=0.05$, $s=0.15$ and $\alpha_1=r(-0.62,-0.34)/(q(1-q))$. Define the initial state exactly by integrating the base trajectory back one time unit from $(q,q)$ and define $\alpha_2$ by its one-unit shot to that same target. Since $f(q,q)=0$, each $g_i$ at this scan is just $\alpha_{2,i}-\alpha_{1,i}$. Both fitted pairs have $\delta_0/\delta_1$ in $(1.88,1.89)$, $W_A(x_2)>0$, $g_0>0>g_1$, nonuniform initial states and nonzero initial speeds.
+
+| Exact target $q$ | $u(0)$ | Fitted $\alpha_2$ | $g_0+g_1$, DOP853 / Radau / physical Taylor |
+| ---: | --- | --- | --- |
+| 0.15 | $(0.18411771224133736,0.16739817815234673)$ | $(-0.23787709602752906,-0.13885881449522128)$ | $-0.000265322287460$ / $-0.000265322287454$ / $-0.000265322287456215$ |
+| 0.72 | $(0.75026907237595753,0.73633616487342775)$ | $(-0.15032237552519206,-0.08769649551073396)$ | $+0.000076367059313$ / $+0.000076367059310$ / $+0.0000763670593120803$ |
+
+Both original forward trajectories returned to the prescribed diagonal point within $9.5\,10^{-16}$ in binary64 and $2\,10^{-62}$ in the higher-precision replay. These are boundary cases with $p_0=p_1$. They disprove the diagonal identity and leave the strict $p_0>p_1$ downcross question open. DOP853 used relative/absolute tolerances $10^{-12}/10^{-14}$ and Radau used $10^{-13}/10^{-15}$ throughout these two diagnostics.
+
+```sh
+python -B scripts/falsify_k2_clock_precision.py --gap-factors .01 .001 .0001 .00001 --digits 32 48
+python -B scripts/falsify_k2_scan_contacts.py
+```
+
+### 2026-11-28 — Targeted attacks on the two remaining signed clock tests
+
+**Numerical PASS for the constant-weight numerator on the sampled first positive-gap loops.** At equal node-1 occupancy $q$, let $y=v_0-u_0>0$, $b_1=\dot z^{(2)}_1(v)$, $\kappa=r/s$ and $p(q)=q(1-q)$. Set
+$$
+A=\frac{(1-\kappa)(-b_1)r[f_0(v)-f_0(u)]}{g_0(v)[\delta_1+r y/p(q)]}.
+$$
+The reported denominator is positive, and $N=g_0(v)[\delta_1+r y/p(q)](1-A)$. In the 464-loop catalog and the 182 qualifying loops from a further 304 skew-weight designs, all 52,244 usable interior evaluations had $A<1$. Endpoints have $y=0$ and give $A=0$. The largest independently verified $A$ was 0.319802079746 / 0.319802079748 (DOP853 / Radau) at $q=0.9803407401$ on $(r,s)=(0.07889434918264862,0.13714445879544124)$, $\alpha_1=(-2.192977545324142,1.9593562355882719)$, $u(0)=(0.8915629533516908,0.9821489120168054)$, $\alpha_2=(-2.27263074724822,3.71619646836224)$. The positive and subtracted terms were 0.026984112705 and 0.008629575363, giving $N=+0.018354537342$. The two elapsed arrival times were 1.710624043 and 3.450357413. A separate loop with a weight factor of 688.677 had a diffusion factor of $5.14113\,10^{-6}$ at that point and gave $A=0.00354058$ there.
+
+**Numerical PASS for positivity of the larger restarted lower bound** on the 207 qualifying returns in 246 optimizer evaluations. On 130 both full-interval bounds were negative, on 28 the active rival forcing was negative at restart, and on 76 at least one restarted integrand had a negative contribution. The smallest ratio of the larger restarted bound to the lag was 0.265932963877 under both methods, for $(r,s)=(0.09627167029777922,0.12115969465435131)$, $\alpha_1=(-4.834114541846349,2.237568486718676)$, $\alpha_2=(-6.544242519370471,2.263355881946941)$, $u(0)=(0.0018422595691484117,0.014505548168245652)$. The restart occurred at 0.3944694553 with a node-0 gap of $+0.0002420741$. The geometric clocks were 0.4718726387 and 0.4727692666. The full bounds were $(-0.0031998775,-0.0025790699)$, the restarted bounds $(+0.0002366363,+0.0002384429)$, and the actual lag was $+0.0008966279$. A true third scan would require the two arrival times to coincide.
+
+```sh
+python -B scripts/falsify_k2_clock_density.py --objective ratio --samples 60 --finalists 1 --case '{"name":"density-tune-0112","rho1":0.07889434918264862,"rho2":0.13714445879544124,"alpha1":[-2.192977545324142,1.9593562355882719],"u0":[0.8915629533516908,0.9821489120168054],"tau":4.0}'
+python -B scripts/falsify_k2_warp_search.py --probes 22 --generations 3 --population 2 --samples 64 --finalists 2
+```

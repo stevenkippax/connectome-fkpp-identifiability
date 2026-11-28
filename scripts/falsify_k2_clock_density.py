@@ -70,7 +70,13 @@ def fields(x1, phase, a, b, delta, r, s):
     t17_denominator = delta[0]*p1*vel_u[1]*vel_v[1]
     growth_scale = abs(delta[0])+k_prime*abs(vel_v[0])
     t17_scale = growth_scale*np.sum(abs(change1_terms))+k_prime*abs(vel_v[1])*(growth_scale+abs(diffusion))
-    t17_algebraic = delta[1]*growth+r*y*growth/p1+k_prime*vel_v[1]*diffusion
+    positive_factor = delta[1]+r*y/p1
+    positive_term = growth*positive_factor
+    negative_term = k_prime*(-vel_v[1])*diffusion
+    t17_algebraic = positive_term-negative_term
+    raw_velocity_n = growth*(vel_v[1]-vel_u[1])+k_prime*(-vel_v[1])*(vel_v[0]-vel_u[0])
+    usable_ratio = growth>1e-10 and positive_factor>1e-10 and positive_term>1e-12
+    ratio = negative_term/positive_term if usable_ratio else None
     return {"x1": x1, "time_u": tu, "time_v": tv, "lag_at_x1": tv-tu,
             "u0": float(sigmoid(u0)), "v0": float(sigmoid(v0)), "y": y, "logit_gap0": v0-u0,
             "logit_gap_derivative_x1": float(logit_slopes[1]-logit_slopes[0]),
@@ -86,12 +92,21 @@ def fields(x1, phase, a, b, delta, r, s):
             "t17_scale": t17_scale, "t17_normalized": t17_n/t17_scale,
             "t17_density": t17_n/t17_denominator, "t17_denominator": t17_denominator,
             "t17_common_state_prediction": delta[1]*growth, "t17_numerator_identity_defect": t17_n-t17_algebraic,
+            "t17_A": ratio, "t17_A_usable_interior": bool(usable_ratio and y>PHASE_FLOOR and diff_f>0),
+            "t17_A_positive_term": positive_term, "t17_A_negative_term": negative_term,
+            "t17_A_relative_identity_defect": (t17_n-t17_algebraic)/positive_term if usable_ratio else None,
+            "t17_N_raw_velocity": raw_velocity_n,
+            "t17_A_raw_velocity_relative_defect": (raw_velocity_n-t17_algebraic)/positive_term if usable_ratio else None,
+            "t17_A_weight_ratio": k_prime*(-vel_v[1])/growth if usable_ratio else None,
+            "t17_A_diffusion_ratio": diffusion/positive_factor if usable_ratio else None,
+            "delta_f0": diff_f, "constant_weight_g0": growth, "constant_weight_b1": vel_v[1],
             "t17_direct_density_identity_defect": (t17_n/t17_denominator-change1/(p1*vel_u[1]*vel_v[1])
                                                    +k_prime/delta[0]*(logit_slopes[1]-logit_slopes[0])),
             "first_numerator_identity_defect": growth-diffusion-(vel_v[0]-vel_u[0])}
 
 
-def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, refine=False, endpoints=False):
+def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, scout_ratio_x=None, refine=False, endpoints=False,
+          require_variance=True, probe_near_scan=False):
     callbacks, meta = _original_paths(case, settings, False)
     row = {"case": case._asdict(), "method": settings.method, "rtol": settings.rtol, "atol": settings.atol}
     if not callbacks or not (meta["strict_delta_order"] and meta["scan2_independent_decreasing"]):
@@ -110,7 +125,7 @@ def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, refine=Fal
              "W_A": meta["scan2_W_A"], "original_fit_defect": meta["scan2_logit_defect"]}
     row.update(scan2=scan2, normalized_alpha1=a, normalized_alpha2=b, alpha2=meta["alpha2"],
                normalized_u0=meta["normalized_u0"], delta=delta)
-    if p[0]-p[1] <= 1e-9 or g_small >= -1e-9 or scan2["W_A"] <= W_FLOOR:
+    if (require_variance and p[0]-p[1] <= 1e-9) or g_small >= -1e-9 or scan2["W_A"] <= W_FLOOR:
         return {**row, "status": "outside variance forcing departure sector"}
     control = _first_return(callbacks, meta, case.tau, samples)
     event = control.get("first_return")
@@ -153,6 +168,12 @@ def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, refine=Fal
                negative_density_points=0)
     if min(y_values) <= floor:
         return {**row, "status": "interior phase gap insufficiently positive"}
+    if probe_near_scan:
+        extra = x_top-width*np.geomspace(1e-8,.004,23)
+        usable = [float(q) for q in extra if phase(q)[-1]>floor]
+        row["resolved_near_scan_points"] = len(usable)
+        grid = np.unique(np.r_[grid,usable])
+        table = [density(q) for q in grid]
 
     def minimize_on_grid(key):
         values = np.array([point[key] for point in table])
@@ -170,6 +191,26 @@ def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, refine=Fal
     minimum, minimum_bracket, norm = minimize_on_grid("normalized")
     minimum_expanded, expanded_bracket, _ = minimize_on_grid("expanded_normalized")
     t17_minimum, t17_bracket, t17_scores = minimize_on_grid("t17_normalized")
+    ratio_scores = np.array([point["t17_A"] if point["t17_A_usable_interior"] else -np.inf for point in table])
+    best_ratio = int(np.argmax(ratio_scores))
+    ratio_maximum = None
+    ratio_bracket = []
+    if np.isfinite(ratio_scores[best_ratio]):
+        ratio_maximum = table[best_ratio]
+        lo, hi = max(0,best_ratio-1), min(len(grid)-1,best_ratio+1)
+        ratio_bracket = [table[lo],table[hi]]
+        if refine and lo<best_ratio<hi:
+            def negative_ratio(q):
+                point = density(q)
+                return -point["t17_A"] if point["t17_A_usable_interior"] else np.inf
+
+            optimum = minimize_scalar(negative_ratio, method="bounded", bounds=(grid[lo],grid[hi]),
+                                      options={"xatol":2e-14})
+            trial = density(float(optimum.x))
+            if trial["t17_A_usable_interior"] and trial["t17_A"]>ratio_maximum["t17_A"]:
+                ratio_maximum = trial
+    largest_weight = max((point for point in table if point["t17_A_usable_interior"]),
+                         key=lambda point: point["t17_A_weight_ratio"], default=None)
     roots = []
     for left, right in _sign_brackets(grid, norm, SIGN_FLOOR):
         location = brentq(lambda x: density(x)["normalized"], left, right, xtol=6e-16)
@@ -200,6 +241,13 @@ def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, refine=Fal
                minimum_expanded=minimum_expanded, minimum_expanded_bracket=expanded_bracket,
                t17_minimum=t17_minimum, t17_minimum_bracket=t17_bracket,
                t17_negative_points=int(np.sum(t17_scores<-SIGN_FLOOR)), t17_sign_brackets=t17_roots,
+               t17_A_maximum=ratio_maximum, t17_A_maximum_bracket=ratio_bracket,
+               t17_A_largest_weight_point=largest_weight,
+               t17_A_interior_points=int(np.sum(np.isfinite(ratio_scores))),
+               t17_A_above_one_points=int(np.sum(ratio_scores>1+SIGN_FLOOR)),
+               t17_A_g0_nonpositive_points=int(sum(point["constant_weight_g0"]<=0 for point in table)),
+               t17_A_max_relative_identity_defect=max((abs(point["t17_A_relative_identity_defect"])
+                                                       for point in table if point["t17_A_usable_interior"]), default=None),
                negative_density_points=int(np.sum(norm < -SIGN_FLOOR)), density_sign_brackets=roots,
                logit_gap_peaks=peaks("logit_gap_derivative_x1"), physical_gap_peaks=peaks("physical_gap_derivative_x1"),
                resolved_density_points=len(grid))
@@ -230,6 +278,8 @@ def audit(case, settings, samples, *, scout_x=None, scout_t17_x=None, refine=Fal
         row["same_scout_coordinate"] = density(scout_x)
     if scout_t17_x is not None and x_return < scout_t17_x < x_top:
         row["same_scout_t17_coordinate"] = density(scout_t17_x)
+    if scout_ratio_x is not None and x_return < scout_ratio_x < x_top:
+        row["same_scout_ratio_coordinate"] = density(scout_ratio_x)
     return row
 
 
@@ -241,12 +291,14 @@ def perturb(anchor, offset, name):
     return anchor._replace(name=name, rho1=float(r), rho2=float(s), alpha1=tuple(a), u0=tuple(x))
 
 
-def verify(case, scout, samples, *, endpoints=False):
+def verify(case, scout, samples, *, endpoints=False, require_variance=True, probe_near_scan=False):
     results = []
     for settings in SETTINGS:
         try:
             row = audit(case, settings, samples, scout_x=scout["minimum"]["x1"],
-                        scout_t17_x=scout["t17_minimum"]["x1"], refine=True, endpoints=endpoints)
+                        scout_t17_x=scout["t17_minimum"]["x1"],
+                        scout_ratio_x=(scout.get("t17_A_maximum") or {}).get("x1"), refine=True, endpoints=endpoints,
+                        require_variance=require_variance, probe_near_scan=probe_near_scan)
             if row["status"] == "qualified positive loop":
                 original = diagnose(case, settings, samples)
                 row["clock_work"] = {key: original[key] for key in
@@ -283,10 +335,19 @@ def verify(case, scout, samples, *, endpoints=False):
         t17_negative_endpoints = [name for name in ("scan2", "return") if endpoints and all(
             row[key][name]["t17_normalized"] < -SIGN_FLOOR and row[key][name]["t17_density"] < -1e-9
             for row in results for key in ("matched_endpoints", "original_overlap_endpoints"))]
+        ratio_controls = [row.get("same_scout_ratio_coordinate", {}) for row in results]
+        ratio_agrees = all(point.get("t17_A_usable_interior") and
+                           max(abs(point["t17_A_relative_identity_defect"]),
+                               abs(point["t17_A_raw_velocity_relative_defect"]))<2e-8 for point in ratio_controls)
+        if ratio_agrees:
+            ratio_agrees = abs(ratio_controls[0]["t17_A"]-ratio_controls[1]["t17_A"])<2e-7
+        ratio_above_one = ratio_agrees and all(point["t17_A"]>1+SIGN_FLOOR and
+                                              point["t17_N"]<0 for point in ratio_controls)
     else:
         agrees = control = corroborated = peak_agreement = peak_negative = lag_negative = False
         negative_endpoints = []
         t17_negative, t17_negative_endpoints = False, []
+        ratio_agrees = ratio_above_one = False
     return {"case": case._asdict(), "results": results, "confirmed_loop": bool(qualified and agrees and control),
             "confirmed_logit_gap_peaks": bool(qualified and agrees and peak_agreement),
             "verified_negative_density": bool(qualified and agrees and control and (corroborated or negative_endpoints)),
@@ -294,6 +355,8 @@ def verify(case, scout, samples, *, endpoints=False):
             "verified_negative_first_at_peak": bool(qualified and agrees and control and peak_negative),
             "verified_negative_t17": bool(qualified and agrees and control and (t17_negative or t17_negative_endpoints)),
             "verified_negative_t17_endpoints": t17_negative_endpoints if qualified and agrees and control else [],
+            "verified_t17_A": bool(qualified and agrees and control and ratio_agrees),
+            "verified_t17_A_above_one": bool(qualified and agrees and control and ratio_above_one),
             "verified_negative_return_lag": bool(qualified and agrees and control and lag_negative)}
 
 
@@ -311,15 +374,19 @@ def objective(row, key):
     if key == "constant-weight":
         return min(row["t17_minimum"]["t17_normalized"],
                    *(point["t17_normalized"] for point in row["matched_endpoints"].values()))
+    if key == "ratio":
+        maximum = row["t17_A_maximum"]
+        return -maximum["t17_A"] if maximum is not None else np.inf
     return min(point["expanded_normalized"] for point in row["matched_endpoints"].values())
 
 
-def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), objectives=("density",), width=1.):
+def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), objectives=("density",), width=1., skew=False):
     rng, counts, leads = np.random.default_rng(seed), Counter(), []
     seen = set()
     seeds = tuple(anchors) or SEEDS
-    scales = np.array([.075, .22, .045, .045, .20, .16] if anchors else [.6, .7, .30, .30, .48, .48])*width
-    endpoints = bool(anchors or any(key in objectives for key in ("endpoint","constant-weight")))
+    normal_scales = [.075,.22,.045,.045,.20,.16] if anchors else [.6,.7,.30,.30,.48,.48]
+    scales = np.array([.50,.95,.27,.27,.50,.50] if skew else normal_scales)*width
+    endpoints = bool(anchors or any(key in objectives for key in ("endpoint","constant-weight","ratio")))
 
     def identity(case):
         return case.rho1, case.rho2, *case.alpha1, *case.u0, case.tau
@@ -338,6 +405,11 @@ def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), object
             counts["density_points"] += row["resolved_density_points"]
             counts["negative_density_points"] += row["negative_density_points"]
             counts["negative_t17_points"] += row["t17_negative_points"]
+            counts["t17_A_interior_points"] += row["t17_A_interior_points"]
+            counts["t17_A_above_one_points"] += row["t17_A_above_one_points"]
+            counts["t17_A_g0_nonpositive_points"] += row["t17_A_g0_nonpositive_points"]
+            if endpoints:
+                counts["t17_A_exact_zero_endpoints"] += sum(point["t17_A"]==0 for point in row["matched_endpoints"].values())
             leads.append((case, row))
         emit({"kind": "scout", **row})
 
@@ -377,6 +449,8 @@ def run(explicit, seed, count, tuning, samples, finalists, *, anchors=(), object
         counts["verified_negative_first_at_peak"] += result["verified_negative_first_at_peak"]
         counts["verified_negative_return_lag"] += result["verified_negative_return_lag"]
         counts["verified_negative_t17"] += result["verified_negative_t17"]
+        counts["verified_t17_A"] += result["verified_t17_A"]
+        counts["verified_t17_A_above_one"] += result["verified_t17_A_above_one"]
         emit({"kind": "replay", "objectives": reasons, "scout_minimum": row["minimum"], **result})
     emit({"kind": "summary", "seed": seed, "counts": counts,
           "best_sampled_normalized": min((row["minimum"]["normalized"] for _, row in leads), default=None),
@@ -394,8 +468,9 @@ def main():
     parser.add_argument("--archive", type=Path, action="append", default=[], help="qualified scout cases from JSONL")
     parser.add_argument("--anchor", action="append", default=[], help="original AttackCase JSON for perturbations")
     parser.add_argument("--named-t17", action="store_true", help="check the three named constant-weight controls")
-    parser.add_argument("--objective", action="append", choices=("density", "expanded-density", "peak", "lag", "endpoint", "constant-weight"))
+    parser.add_argument("--objective", action="append", choices=("density", "expanded-density", "peak", "lag", "endpoint", "constant-weight","ratio"))
     parser.add_argument("--width", type=float, default=1., help="perturbation width multiplier")
+    parser.add_argument("--skew", action="store_true", help="perturb diffusion ratios and fitted weight inputs more widely")
     args = parser.parse_args()
     if min(args.count, args.tune, args.finalists)<0 or args.samples<32 or not 0 < args.width <= 4:
         parser.error("expected nonnegative counts, at least 32 samples and width in (0,4]")
@@ -414,7 +489,7 @@ def main():
     objectives = args.objective or (("constant-weight",) if args.named_t17 else
                                    ("expanded-density", "peak", "lag", "endpoint") if anchors else ("density",))
     run(explicit, args.seed, args.count, args.tune, args.samples, args.finalists,
-        anchors=anchors, objectives=objectives, width=args.width)
+        anchors=anchors, objectives=objectives, width=args.width, skew=args.skew)
 
 
 if __name__ == "__main__":

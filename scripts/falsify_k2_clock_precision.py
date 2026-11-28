@@ -40,6 +40,16 @@ def _input(fraction):
     return r,s,alpha,(time,time+mp.mpf(".000004"))
 
 
+def _diffusion_gap(factor):
+    scale = mp.mpf(factor)
+    if not 0 < scale <= 1:
+        raise ValueError("the diffusion-gap factor must be in (0,1]")
+    r = mp.mpf(RHO1)
+    s = r + scale * (mp.mpf(RHO2_REFERENCE)-r)
+    guess = mp.mpf(".726") - mp.mpf(".29")*scale
+    return r, s, tuple(map(mp.mpf, ALPHA_REFERENCE)), (guess, guess+mp.mpf(".0026")*scale)
+
+
 def _shot(start, r, s, a, goal):
     match = taylor_flow(start,r,a,1)
 
@@ -96,9 +106,9 @@ def _inverse_node1(orbits, fields, clocks, x, goal):
     return states[1][0]-states[0][0], tuple(times)
 
 
-def replay(fraction, digits):
+def replay(fraction, digits, *, gap_factor=False):
     with mp.workdps(digits+12):
-        r,s,a,guess = _input(fraction)
+        r,s,a,guess = _diffusion_gap(fraction) if gap_factor else _input(fraction)
         start = tuple(map(mp.mpf,START))
         goal = mp.power(10,-digits+3)
         b, u_scan, v_scan, fit_defect = _shot(start,r,s,a,goal)
@@ -181,21 +191,35 @@ def replay(fraction, digits):
                "physical_velocities":velocities,"return_W_A":w_return,
                "scaled_det":scaled_det,"clock_jacobian_determinant":-determinant,
                "phase_slope":phase_slope,"lag_spatial_derivative":lag_slope}
+        if gap_factor:
+            base, rival = scan_velocities
+            jump = tuple(v0-u0 for u0,v0 in zip(base,rival))
+            coefficients = tuple(beta-alpha for alpha,beta in zip(aa,bb))
+            derivative_on_base = tuple(
+                (coefficients[i]*(1-2*scan[i])-(s-r))*base[i]+(s-r)*base[1-i] for i in (0,1))
+            jump_norm = mp.hypot(*jump)
+            row.update(diffusion_gap_factor=fraction, scan2_physical_velocities=scan_velocities,
+                       scan2_physical_jump=jump, jump_norm=jump_norm,
+                       contact_determinant=_det(base,derivative_on_base),
+                       lag_over_diffusion_gap=lag/(s-r), lag_over_jump=lag/jump_norm,
+                       lag_over_squared_jump=lag/jump_norm**2)
         return {key:simplify(value) for key,value in row.items()}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fractions",nargs="+",default=("endpoint",),help="endpoint and/or exact ray fractions")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--fractions",nargs="+",help="endpoint and/or exact ray fractions")
+    modes.add_argument("--gap-factors",nargs="+",help="shrink only s-r on the second-pocket reference")
     parser.add_argument("--digits",type=int,nargs="+",default=(32,48))
     args = parser.parse_args()
     if any(digits < 28 or digits > 100 for digits in args.digits):
         parser.error("use 28–100 requested decimal digits")
-    for fraction in args.fractions:
+    for fraction in args.gap_factors or args.fractions or ("endpoint",):
         results = []
         for digits in args.digits:
             try:
-                row = replay(fraction,digits)
+                row = replay(fraction,digits,gap_factor=bool(args.gap_factors))
             except (ValueError,ArithmeticError,ZeroDivisionError) as exc:
                 row = {"fraction":fraction,"digits":digits,"error":str(exc),"qualified":False}
             print(json.dumps(row),flush=True)
