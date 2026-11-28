@@ -3,7 +3,10 @@
 \usepackage[margin=1in]{geometry}
 \usepackage{amsmath,amssymb,amsthm,mathtools}
 \usepackage{booktabs}
-\usepackage{hyperref}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{xurl}
+\usepackage[breaklinks=true]{hyperref}
 \usepackage{microtype}
 \usepackage{enumitem}
 
@@ -159,29 +162,29 @@ Now consider three discrete clinical scans at $t_1 < t_2 < t_3$ with $h = t_2 - 
 \]
 When the scan-interval ratio $\tau$ is also unknown, the augmented $2N \times (N+2)$ operator $\mathcal{T}_{\mathrm{unk}}(d\rho, d\alpha, d\tau)$ adds the column $(0, \dot{z}_0)$ in the second block.
 
-\begin{theorem}[Sharp $m = 3$ Known-Time Sensitivity Rank (\texttt{m3\_known\_time\_full\_rank\_iff})]
+\begin{theorem}[Sharp $m = 3$ Known-Time Sensitivity Rank]
 \label{thm:m3_known}
 Let $G$ be connected, $\rho \ne 0$, and $u_0 \in (0, 1)^V$ with initial velocity $\dot{u}_0 = -\rho L u_0 + \alpha \odot p(u_0)$. Then $\mathcal{T}_{\mathrm{known}}(\rho, \alpha, u_0)$ is injective (full rank $N + 1$) if and only if
 \begin{equation}
   \label{eq:m3_cond}
   \dot{u}_0 \ne 0 \qquad \text{and} \qquad \neg\Bigl(u_0 \in \R\mathbf{1} \;\wedge\; \alpha \in \R\mathbf{1}\Bigr).
 \end{equation}
-In particular, \textbf{no Laplacian-eigenvector seed degeneracy exists} (\texttt{m3\_laplacian\_eigenvector\_no\_degeneracy}): for any non-constant eigenvector $v_k$ of $L$ ($L v_k = \lambda_k v_k$, $\lambda_k > 0$), $u_0 = c\mathbf{1} + \varepsilon v_k \in (0, 1)^V$ ($\varepsilon \ne 0$) and any $\alpha$ with $\dot{u}_0 \ne 0$ yields full rank $N + 1$.
+In particular, \textbf{no Laplacian-eigenvector seed degeneracy exists}: for any non-constant eigenvector $v_k$ of $L$ ($L v_k = \lambda_k v_k$, $\lambda_k > 0$), $u_0 = c\mathbf{1} + \varepsilon v_k \in (0, 1)^V$ ($\varepsilon \ne 0$) and any $\alpha$ with $\dot{u}_0 \ne 0$ yields full rank $N + 1$.
 \end{theorem}
 
 \begin{proof}[Proof sketch]
 $\mathcal{T}_{\mathrm{known}}(d\rho, d\alpha) = 0$ holds iff $d\alpha = d\rho\, f(u_0)$ and $d\rho\, M(u_0)\dot{u}_0 = 0$. If $u_0$ is non-uniform, Theorem~\ref{thm:M_pos} gives $M(u_0)\dot{u}_0 = 0 \iff \dot{u}_0 = 0$. If $u_0 = c\mathbf{1}$ is uniform, then $M(c\mathbf{1}) = L$ and $\dot{u}_0 = c(1-c)\alpha$, so $M(u_0)\dot{u}_0 = c(1-c) L\alpha = 0 \iff \alpha \in \R\mathbf{1}$ (using $\kerop(L) = \R\mathbf{1}$).
 \end{proof}
 
-\begin{theorem}[Sharp $m = 3$ Unknown-Interval Rank (\texttt{m3\_unknown\_tau\_full\_rank\_iff})]
+\begin{theorem}[Sharp $m = 3$ Unknown-Interval Rank]
 \label{thm:m3_unknown}
 Under the hypotheses of Theorem~\ref{thm:m3_known}, the $2N \times (N+2)$ unknown-interval sensitivity operator $\mathcal{T}_{\mathrm{unk}}(\rho, \alpha, u_0)$ has full rank $N + 2$ if and only if $M(u_0)\dot{u}_0$ and $\dot{u}_0$ are linearly independent---equivalently, $\dot{u}_0$ is \emph{not} an eigenvector of $M(u_0)$.
 \end{theorem}
 
-For arbitrary finite intervals $t_1 < t_2 < t_3$, the Fundamental Theorem of Calculus applied to~\eqref{eq:logit_ode} yields an exact integral characterization of when an uncoupled model ($\rho' = 0$) can match a coupled trajectory ($\rho \ne 0$) at three known timestamps (\texttt{m3\_known\_uncoupling\_integral\_iff}):
+For arbitrary finite intervals $t_1 < t_2 < t_3$, the Fundamental Theorem of Calculus applied to~\eqref{eq:logit_ode} yields an exact integral characterization of when an uncoupled model ($\rho' = 0$) can match a coupled trajectory ($\rho \ne 0$) at three known timestamps (Table~\ref{tab:lean}):
 \begin{equation}
   \label{eq:ftc}
-  \frac{z_i(t_2) - z_i(t_1)}{t_2 - t_1} = \frac{z_i(t_3) - z_i(t_2)}{t_3 - t_2} \;\Longleftrightarrow\; \frac{1}{t_2 - t_1}\int_{t_1}^{t_2} f_i(u(s))\,ds = \frac{1}{t_3 - t_2}\int_{t_2}^{t_3} f_i(u(s))\,ds \quad (\forall i \in V).
+  \frac{z_i(t_2) - z_i(t_1)}{t_2 - t_1} = \frac{z_i(t_3) - z_i(t_2)}{t_3 - t_2} \;\Longleftrightarrow\; \frac{1}{t_2 - t_1}\int_{t_1}^{t_2} f_i(u(s))\,ds = \frac{1}{t_3 - t_2}\int_{t_2}^{t_3} f_i(u(s))\,ds \quad (\forall i).
 \end{equation}
 
 \section{Global All-$m$ Unknown-Interval Duals vs.\ Known-Time Impossibility}
@@ -199,12 +202,12 @@ Examples include $K_2$, bipartite graphs such as hypercubes $Q_d$, and symmetric
   \dot{x} = -\rho d_{\mathrm{cross}} (2x - 1) + a\, x(1 - x).
 \end{equation}
 
-\begin{theorem}[Global All-$m$ Unknown-Interval Duals (\texttt{antisymmetric\_all\_m\_unknown\_interval\_dual})]
+\begin{theorem}[Global All-$m$ Unknown-Interval Duals]
 \label{thm:all_m_dual}
 Let $(A, B)$ be a balanced 2-block equitable partition of $G$, and let $x : I \to (0, 1)$ solve~\eqref{eq:scalar_anti} for any $\rho > 0$ and $a \in \R$. For \emph{any} $m \ge 2$ scan times $t_1 < \dots < t_m \in I$ with $x(t_2) \ne x(t_1)$, define $\alpha'_i = +1$ on $A$, $\alpha'_i = -1$ on $B$, and warped scan times $s_k = \logit(x(t_k)) - \logit(x(t_1))$. Then the uncoupled ($\rho' = 0$) solution $v_i(s) = \sigma(\logit(u_i(t_1)) + \alpha'_i s)$ matches the coupled ($\rho > 0$) trajectory \textbf{identically across all $N$ regions and all $m$ scans}: $v(s_k) = u(t_k)$ for every $k = 1, \dots, m$.
 \end{theorem}
 
-\begin{theorem}[Global $m = 3$ Known-Time Impossibility (\texttt{antisymmetric\_m3\_known\_time\_globally\_impossible})]
+\begin{theorem}[Global $m = 3$ Known-Time Impossibility]
 \label{thm:m3_known_imp}
 In sharp contrast to Theorem~\ref{thm:all_m_dual}, if $x$ is strictly monotone on $[t_1, t_3]$ and $\rho \ne 0$, then for \emph{any} finite known timestamps $t_1 < t_2 < t_3$, \textbf{no} uncoupled ($\rho' = 0$) solution can match the antisymmetric coupled trajectory $u$ at $(t_1, t_2, t_3)$.
 \end{theorem}
@@ -224,16 +227,16 @@ All results in Sections~\ref{sec:M_matrix}--\ref{sec:duals} are formally proved 
 
 \begin{table}[h]
 \centering
-\small
-\begin{tabular}{@{}lll@{}}
+\footnotesize
+\begin{tabular}{@{}l >{\raggedright\arraybackslash}p{7.6cm} l@{}}
 \toprule
 Paper Result & Lean~4 Theorem Constant & Module \\
 \midrule
 Theorem~\ref{thm:M_pos} (SOS \& PD) & \texttt{quadM\_eq\_sos}, \texttt{quadM\_pos\_of\_nonuniform} & \texttt{MMatrix.lean} \\
 Theorem~\ref{thm:m2}(a) ($m=2$ mimic) & \texttt{m2\_uncoupled\_mimic} & \texttt{SnapshotsM2.lean} \\
-Theorem~\ref{thm:m2}(b)--(c) ($\alpha \ge 0$) & \texttt{m2\_nonneg\_mimic\_iff}, \texttt{m2\_nonneg\_rho\_degree\_lower\_bound} & \texttt{SnapshotsM2.lean} \\
+Theorem~\ref{thm:m2}(b)--(c) ($\alpha \ge 0$) & \texttt{m2\_nonneg\_mimic\_iff},\newline\texttt{m2\_nonneg\_rho\_degree\_lower\_bound} & \texttt{SnapshotsM2.lean} \\
 Theorem~\ref{thm:cont} (Continuous) & \texttt{continuous\_time\_identifiability} & \texttt{ContinuousAndM3.lean} \\
-Theorem~\ref{thm:m3_known} ($m=3$ known) & \texttt{m3\_known\_time\_full\_rank\_iff}, \texttt{m3\_laplacian\_eigenvector\_no\_degeneracy} & \texttt{ContinuousAndM3.lean} \\
+Theorem~\ref{thm:m3_known} ($m=3$ known) & \texttt{m3\_known\_time\_full\_rank\_iff},\newline\texttt{m3\_laplacian\_eigenvector\_no\_degeneracy} & \texttt{ContinuousAndM3.lean} \\
 Theorem~\ref{thm:m3_unknown} ($m=3$ unknown) & \texttt{m3\_unknown\_tau\_full\_rank\_iff} & \texttt{ContinuousAndM3.lean} \\
 Eq.~\eqref{eq:ftc} (FTC criterion) & \texttt{m3\_known\_uncoupling\_integral\_iff} & \texttt{ContinuousAndM3.lean} \\
 Theorem~\ref{thm:all_m_dual} (All-$m$ dual) & \texttt{antisymmetric\_all\_m\_unknown\_interval\_dual} & \texttt{EquitableDuals.lean} \\
