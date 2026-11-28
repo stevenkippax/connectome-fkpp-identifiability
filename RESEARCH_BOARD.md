@@ -512,3 +512,19 @@ python scripts/falsify_k2_mean_continuation.py
 python scripts/falsify_k2_mean_continuation.py --fixed-time --steps 5
 python scripts/falsify_k2_stiff_match.py --c8 --only equal-initial-logit-speeds --eta .005 --A-span 30 --A-samples 33 --verify 3
 ```
+
+### 2026-11-28 — Common states at diffusion ratio 1,000 and the infinitesimal switching test
+
+**Geometric returns persist at large rate ratios.** A 74-pair search in the strict same-sign regime found three transverse returns and 22 zeros of a single-coordinate clock gap in 12,662 probes. Four directed examples at ratios 18, 30, 100 and 1,000 all reached a common later state at unequal elapsed times. Their Radau lags $t_v-t_u$ were $+7.77517262$, $+48.7036425$, $+2.92121335$ and $+0.54302883$. In each comparison both original trajectories match at absolute times 0 and 1.
+
+The ratio-1,000 case used $(\rho_1,\rho_2)=(0.001,1)$, $\alpha_1=(-0.004673303518220132,0.0012901478313133482)$, $\alpha_2=(-2.3431531690049474,3.202462479129451)$ and $u(0)=(0.30837509244712935,0.8072339605974098)$. Both flows decrease past scan 2. The common state was $(0.3077588636,0.8068645113)$. DOP853 at $10^{-12}/10^{-14}$ returned elapsed times $(0.239431732012,0.782460508950)$ and Radau at $10^{-13}/10^{-15}$ returned $(0.239431744412,0.782460579227)$. A local numerical elapsed-time enclosure from the Radau solve gave $[0.533507,0.552551]$ for their difference under the checker's $10^{-11}$ state-error budget. This is a well-separated unequal-clock return despite the small angle between path tangents.
+
+**Pointwise ordering of clock times in a fixed coordinate is FALSIFIED.** With $(\rho_1,\rho_2)=(0.005,5)$ and shared scan-2 state $(0.499,0.501)$, prescribe $F_1(u(1))/\rho_1=(-0.7,-0.1)$ and reconstruct the time-zero state backwards. At elapsed time 393.72250448 the two first coordinates agree at 0.04241516864. The ordering of the two clocks for that coordinate changes sign there. The second coordinates differ by $-0.06994271844$. Changing the prescribed velocity ratio to $(-0.399,-0.401)$ gives a clock crossing in the opposite direction at 48.85054494, with second-coordinate gap $+0.00037235494$. The two solvers agree within $4\,10^{-9}$ in elapsed time for both examples. Continuing the velocity tilt sent the first root towards the long-time boundary and the second towards scan 2. No same-time state match appeared on either branch.
+
+**C11 on K₂: initial numerical PASS under the specified upward-crossing hypothesis.** Among 772 infinitesimal studies, 42 had $0<\beta_0<\beta_1$, a strictly negative $H_0(1)$ and a later resolved upward zero of $H_0$. The larger-$\beta$ coordinate $w_1$ stayed positive throughout the sampled pre- and post-crossing times on all 42. For $\rho=0.0022601679280890323$, $\alpha=(31.352704346061962,-0.8013954294278254)$ and $u(0)=(0.000010129990980873921,0.5172267385823088)$, $H_0$ crossed at $\tau=0.04037452415$. At $\tau=0.27882497948$, the smaller post-crossing normalized margin in this campaign was $w_1/\|w\|_2=+0.47555658$, with $w_1=+0.24258480$. DOP853 and Radau independently integrated the original sensitivities. Removing the crossing hypothesis would admit the previously reported negative ordered-pair example.
+
+```sh
+python scripts/falsify_k2_ratio_clock.py --directed --samples 86
+python scripts/falsify_k2_ratio_clock.py --wall-cases --samples 78
+python scripts/falsify_k2_c11.py --seed 20261130 --random-count 320 --local-count 220 --horizon 48 --samples 112 --generations 6
+```

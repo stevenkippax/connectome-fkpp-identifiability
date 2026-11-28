@@ -58,6 +58,16 @@ def free_cases(rng, count):
         yield AttackCase(f"operator-free-{index}",r,r+.001,tuple(a),tuple(x),1.), None
 
 
+def collapse_cases(rng, count):
+    """Start far from the diagonal with negative local growth and vary the window length."""
+    for index in range(count):
+        x = (.85,.03) if index % 2 == 0 else (rng.uniform(.52,.999),10**rng.uniform(-4.,-.37))
+        r = 10**rng.uniform(-.15,.8)
+        a = np.sort(-10**rng.uniform(-.55,1.6,2))
+        width = 10**rng.uniform(-1.65,np.log10(min(8.,50./max(abs(a)))))
+        yield AttackCase(f"collapse-{index}",r*width,r*width+.001,tuple(a*width),tuple(x),1.), None
+
+
 def diagnostic(case, control, tie=None):
     r, a = case.rho1, np.asarray(case.alpha1)
     start = logit(case.u0)
@@ -87,7 +97,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--count", type=int, default=1500)
     p.add_argument("--seed", type=int, default=20261130)
-    p.add_argument("--design", choices=("tie", "free", "cross"), default="tie")
+    p.add_argument("--design", choices=("tie", "free", "cross", "collapse"), default="tie")
     p.add_argument("--case", help="reintegrate a forward initial-value case independently with both solvers")
     args = p.parse_args()
     if args.case:
@@ -103,6 +113,8 @@ def main():
         designs = (tie_case(rng,index) for index in range(args.count))
     elif args.design == "free":
         designs = free_cases(rng,args.count)
+    elif args.design == "collapse":
+        designs = collapse_cases(rng,args.count)
     else:
         # Move the end of an event-locked orbit into the unit velocity window.
         designs = ((case._replace(rho1=case.rho1*(1+case.tau),
