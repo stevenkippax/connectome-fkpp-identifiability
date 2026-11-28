@@ -476,7 +476,11 @@ def _regime_campaign(args, emit):
 
 
 def _slope_candidate(anchor, offset, *, epsilon_span=None):
-    r = anchor.rho1 * np.exp(.62 * offset[0])
+    if not np.any(offset):
+        return anchor._replace(name=f"slope-{anchor.name}")
+    lower_width = min(.62, np.log(anchor.rho1 / .001))
+    width = lower_width if offset[0] < 0. else .62
+    r = max(.001, anchor.rho1 * np.exp(width * offset[0]))
     gap = (anchor.rho2 - anchor.rho1) * np.exp(.70 * offset[1])
     if epsilon_span is None:
         alpha = np.array(anchor.alpha1) + np.array([1.15, .16]) * offset[2:4]
@@ -615,6 +619,33 @@ def _E1_sign(event):
     return 1 if event["E1"] > 0. else -1
 
 
+def _conditional_score(objective, event):
+    if objective == "one-sided":
+        return -event["relative_larger_J"]
+    if objective == "joint":
+        return event["relative_joint_defect"]
+    if _E1_sign(event):
+        return event["relative_E1"] * (1. if objective == "E1-min" else -1.)
+    return None
+
+
+def _parse_conditional_anchor(raw):
+    row = json.loads(raw)
+    case = AttackCase(**row)
+    if (not isinstance(case.name, str) or not case.name.strip()
+            or not isinstance(case.alpha1, (tuple, list)) or len(case.alpha1) != 2
+            or not isinstance(case.u0, (tuple, list)) or len(case.u0) != 2):
+        raise ValueError("anchor requires a nonempty name, two rates, and two initial states")
+    numbers = (case.rho1, case.rho2, *case.alpha1, *case.u0, case.tau)
+    if (not all(type(value) in (int, float) and np.isfinite(value) for value in numbers)
+            or not .001 <= case.rho1 < case.rho2 <= 1000
+            or not all(-50 <= rate <= 50 for rate in case.alpha1)
+            or not all(1e-5 <= state <= 1 - 1e-5 for state in case.u0)
+            or not .001 < case.tau < 1000):
+        raise ValueError("anchor parameters must lie within the study box, with .001 < tau < 1000")
+    return case._replace(alpha1=tuple(case.alpha1), u0=tuple(case.u0))
+
+
 def _conditional_campaign(args, emit):
     potential_objectives = {"min": ("E1-min",), "max": ("E1-max",), "both": ("E1-min", "E1-max")}
     objectives = (potential_objectives[args.conditional_e1] if args.conditional_e1
@@ -641,119 +672,164 @@ def _conditional_campaign(args, emit):
         emit({"stage": "conditional-seed", "family": args.conditional_family, "event": anchor,
               "minimum_candidate_D_squared": event_options["min_D_squared"],
               "original_replays": _replay(seeds[0], anchor) if args.conditional_seed_only else None})
-    elif args.conditional_seed_only:
-        for case in seeds:
-            anchor = _anchored_upward(case, case.tau, args.horizon, settings, **event_options)
-            if anchor is not None:
+    elif args.conditional_anchor or args.conditional_seed_only:
+        accepted = []
+        for case in args.conditional_anchor or seeds:
+            try:
+                anchor = _anchored_upward(case, case.tau, args.horizon, settings, **event_options)
+                error = "no resolved upward Q root near the supplied time hint"
+            except NUMERICAL_FAILURES as failure:
+                anchor, error = None, str(failure)
+            if anchor is None:
+                emit({"stage": "conditional-seed-error", "family": args.conditional_family,
+                      "case": case._asdict(), "error": error})
+            else:
+                isolated = case._replace(tau=anchor["tau"])
+                accepted.append(isolated)
                 emit({"stage": "conditional-seed", "family": args.conditional_family, "event": anchor,
-                      "original_replays": _replay(case, anchor)})
-    if args.conditional_seed_only:
+                      "input_hint": case.tau,
+                      "original_replays": _replay(isolated, anchor) if args.conditional_seed_only else None})
+        seeds = tuple(accepted)
+    if args.conditional_seed_only or not seeds:
         return
 
     for index, objective_name in enumerate(objectives):
-        rng = np.random.default_rng(args.seed + index)
-        population = rng.uniform(-1, 1, size=(args.de_popsize * 7, 7))
-        population[:, 0] = rng.integers(len(seeds), size=len(population))
-        population[:len(seeds), 0] = np.arange(len(seeds))
-        population[:len(seeds), 1:] = 0.
-        candidates, counts = [], Counter()
-        sign_challenges = {}
-        e1_counts = Counter({"negative": 0, "positive": 0, "unresolved": 0})
-
-        def objective(point):
-            anchor = seeds[int(np.clip(np.rint(point[0]), 0, len(seeds) - 1))]
-            offset = np.array(point[1:])
-            counts["evaluated"] += 1
-            case = _slope_candidate(anchor, offset, **case_options)
-            try:
-                event = _anchored_upward(case, anchor.tau, args.horizon, settings, **event_options)
-            except NUMERICAL_FAILURES:
-                counts["failed_fit_or_solver"] += 1
-                return 3.
-            if event is None:
-                counts["no_resolved_upward_root"] += 1
-                return 2.
-            counts["resolved_upward_roots"] += 1
-            counts["J_u_nonnegative"] += event["J_u"] >= 0.
-            counts["J_v_nonnegative"] += event["J_v"] >= 0.
-            sign = _E1_sign(event)
-            e1_counts["negative" if sign < 0 else "positive" if sign > 0 else "unresolved"] += 1
-            if objective_name == "one-sided":
-                score = -event["relative_larger_J"]
-            elif objective_name == "joint":
-                score = event["relative_joint_defect"]
-            else:
-                if not sign:
-                    return 2.
-                score = event["relative_E1"] * (1. if objective_name == "E1-min" else -1.)
-            result = (score, anchor, offset, event)
-            candidates.append(result)
-            for field in ("J_u", "J_v"):
-                key = (anchor.name, field)
-                if event[field] >= 0 and key not in sign_challenges:
-                    sign_challenges[key] = result
-            return score
-
-        differential_evolution(objective, [(0., float(len(seeds) - 1))] + [(-1., 1.)] * 6,
-                               maxiter=args.de_generations, init=population, seed=args.seed + index,
-                               polish=False, workers=1)
-        ranked = sorted(candidates, key=lambda item: item[0])
-        potentials = [item[3] for item in ranked if _E1_sign(item[3])]
-        emit({"stage": "conditional-summary", "family": args.conditional_family,
-              "objective": objective_name, "counts": dict(counts),
-              "E1_sign_counts": dict(e1_counts),
-              "E1_minimum": min(potentials, key=lambda event: event["E1"], default=None),
-              "E1_maximum": max(potentials, key=lambda event: event["E1"], default=None),
-              "relative_E1_minimum": min(potentials, key=lambda event: event["relative_E1"], default=None),
-              "relative_E1_maximum": max(potentials, key=lambda event: event["relative_E1"], default=None),
-              "best_untraced": ranked[0][3] if ranked else None})
-        finalists = list(sign_challenges.values())
-        finalists.extend(ranked[:max(4, 4 * args.replay)])
-        seen = set()
-        connected_count = 0
-        positive_keys = [(entry[1].name, tuple(entry[2])) for entry in sign_challenges.values()]
-        for score, anchor, offset, event in finalists:
-            key = anchor.name, tuple(offset)
-            if key in seen:
-                continue
-            if connected_count >= max(1, args.replay) and key not in positive_keys:
+        round_seeds = seeds
+        for round_index in range(args.conditional_rounds):
+            winner = _conditional_population(args, emit, objective_name, index, round_index, round_seeds,
+                                             settings, case_options, event_options)
+            if winner is None:
                 break
-            seen.add(key)
-            line = _slope_line(anchor, offset, args.horizon, settings=settings, case_options=case_options,
-                               event_options=event_options)
-            connected = bool(line and line[-1]["fraction"] == 1.
-                             and abs(line[-1]["tau"] - event["tau"]) < 2e-5)
-            report = {"stage": "conditional-line", "family": args.conditional_family,
-                      "objective": objective_name, "anchor": anchor._asdict(),
-                      "offset": offset.tolist(), "score": score, "connected": connected,
-                      "candidate": event, "line": line}
-            if connected:
-                connected_count += 1
-                replays = _replay(AttackCase(**event["case"]), line[-1])
-                report["endpoint_replays"] = replays
-                report["endpoint_replays_qualified"] = all(item.get("resolved") and item["direction"] == "up"
-                    and _in_requested_regime(item, args.require_interior_same_sign, args.require_aligned)
-                    and item["mean_D_squared"] > event_options["min_D_squared"] for item in replays)
-                reports = []
-                fields = ("J_u", "J_v", "E1") if objective_name.startswith("E1-") else ("J_u", "J_v")
-                for field in fields:
-                    for left, right in zip(line, line[1:]):
-                        if field == "E1" and (not _E1_sign(left) or not _E1_sign(right)):
-                            continue
-                        if left[field] * right[field] < 0.:
-                            replays = _verify_slope_bracket(anchor, offset, args.horizon, left, right, field,
-                                                           case_options=case_options, event_options=event_options)
-                            verified = (all("error" not in replay for replay in replays) and
-                                        replays[0]["bracket_values"][0] * replays[1]["bracket_values"][0] > 0.)
-                            reports.append({"field": field, "fraction_bracket": [left["fraction"], right["fraction"]],
-                                            "verified": verified, "original_replays": replays})
-                report["sign_brackets"] = reports
-                close = min(line, key=lambda row: min(abs(row["J_u"]), abs(row["J_v"])) /
-                            ((row["D_u_norm_sq"] + row["D_v_norm_sq"]) / 2))
-                endpoint_scale = (close["D_u_norm_sq"] + close["D_v_norm_sq"]) / 2
-                if min(abs(close["J_u"]), abs(close["J_v"])) <= 1e-8 * endpoint_scale and close["fraction"] != 1.:
-                    report["near_equality_replays"] = _replay(AttackCase(**close["case"]), close)
-            emit(report)
+            round_seeds = (winner,)
+
+
+def _conditional_population(args, emit, objective_name, index, round_index, seeds,
+                            settings, case_options, event_options):
+    random_seed = args.seed + index + 1009 * round_index
+    rng = np.random.default_rng(random_seed)
+    radius = .75**round_index
+    population = rng.uniform(-radius, radius, size=(max(len(seeds), args.de_popsize * 7), 7))
+    population[:, 0] = rng.integers(len(seeds), size=len(population))
+    population[:len(seeds), 0] = np.arange(len(seeds))
+    population[:len(seeds), 1:] = 0.
+    candidates, counts = [], Counter()
+    sign_challenges = {}
+    e1_counts = Counter({"negative": 0, "positive": 0, "unresolved": 0})
+
+    def objective(point):
+        anchor = seeds[int(np.clip(np.rint(point[0]), 0, len(seeds) - 1))]
+        offset = np.array(point[1:])
+        counts["evaluated"] += 1
+        case = _slope_candidate(anchor, offset, **case_options)
+        try:
+            event = _anchored_upward(case, anchor.tau, args.horizon, settings, **event_options)
+        except NUMERICAL_FAILURES:
+            counts["failed_fit_or_solver"] += 1
+            return 3.
+        if event is None:
+            counts["no_resolved_upward_root"] += 1
+            return 2.
+        counts["resolved_upward_roots"] += 1
+        counts["J_u_nonnegative"] += event["J_u"] >= 0.
+        counts["J_v_nonnegative"] += event["J_v"] >= 0.
+        sign = _E1_sign(event)
+        e1_counts["negative" if sign < 0 else "positive" if sign > 0 else "unresolved"] += 1
+        score = _conditional_score(objective_name, event)
+        if score is None:
+            return 2.
+        result = (score, anchor, offset, event)
+        candidates.append(result)
+        for field in ("J_u", "J_v"):
+            key = (anchor.name, field)
+            if event[field] >= 0 and key not in sign_challenges:
+                sign_challenges[key] = result
+        return score
+
+    differential_evolution(objective, [(0., float(len(seeds) - 1))] + [(-radius, radius)] * 6,
+                           maxiter=args.de_generations, init=population, seed=random_seed,
+                           polish=False, workers=1)
+    ranked = sorted(candidates, key=lambda item: item[0])
+    potentials = [item[3] for item in ranked if _E1_sign(item[3])]
+    emit({"stage": "conditional-summary", "family": args.conditional_family,
+          "objective": objective_name, "round": round_index + 1, "offset_radius": radius, "counts": dict(counts),
+          "E1_sign_counts": dict(e1_counts),
+          "E1_minimum": min(potentials, key=lambda event: event["E1"], default=None),
+          "E1_maximum": max(potentials, key=lambda event: event["E1"], default=None),
+          "relative_E1_minimum": min(potentials, key=lambda event: event["relative_E1"], default=None),
+          "relative_E1_maximum": max(potentials, key=lambda event: event["relative_E1"], default=None),
+          "best_untraced": ranked[0][3] if ranked else None})
+    finalists = list(sign_challenges.values())
+    finalists.extend(ranked[:max(4, 4 * args.replay)])
+    if args.conditional_rounds > 1:
+        # Keep every starting point eligible when moving to a smaller search region.
+        finalists.extend(entry for entry in ranked if not np.any(entry[2]))
+    seen = set()
+    connected_count = 0
+    winners = []
+    positive_keys = [(entry[1].name, tuple(entry[2])) for entry in sign_challenges.values()]
+    for score, anchor, offset, event in finalists:
+        key = anchor.name, tuple(offset)
+        if key in seen:
+            continue
+        if connected_count >= max(1, args.replay) and key not in positive_keys and key[1] != (0.,) * 6:
+            continue
+        seen.add(key)
+        line = _slope_line(anchor, offset, args.horizon, settings=settings, case_options=case_options,
+                           event_options=event_options)
+        connected = bool(line and line[-1]["fraction"] == 1.
+                         and abs(line[-1]["tau"] - event["tau"]) < 2e-5)
+        report = {"stage": "conditional-line", "family": args.conditional_family,
+                  "objective": objective_name, "round": round_index + 1, "anchor": anchor._asdict(),
+                  "offset": offset.tolist(), "score": score, "connected": connected,
+                  "candidate": event, "line": line}
+        if connected:
+            endpoint_replays = _replay(AttackCase(**event["case"]), line[-1])
+            report["endpoint_replays"] = endpoint_replays
+            report["endpoint_replays_qualified"] = all(item.get("resolved") and item["direction"] == "up"
+                and _in_requested_regime(item, args.require_interior_same_sign, args.require_aligned)
+                and item["mean_D_squared"] > event_options["min_D_squared"] for item in endpoint_replays)
+            if report["endpoint_replays_qualified"]:
+                scores = [_conditional_score(objective_name, item) for item in endpoint_replays]
+                reproduced = all(value is not None and abs(value - score) <= 1e-5 for value in scores)
+                reproduced &= all(abs(item["tau"] - line[-1]["tau"]) <= 2e-5 for item in endpoint_replays)
+                report["endpoint_replays_reproduced"] = reproduced
+                report["endpoint_positive_J"] = {
+                    field: all(item[field] > 0. for item in endpoint_replays) for field in ("J_u", "J_v")
+                }
+                report["endpoint_joint_relative_upper"] = max(item["relative_joint_defect"] for item in endpoint_replays)
+                if reproduced:
+                    connected_count += 1
+                    winners.append((max(scores), event))
+            reports = []
+            fields = ("J_u", "J_v", "E1") if objective_name.startswith("E1-") else ("J_u", "J_v")
+            for field in fields:
+                for left, right in zip(line, line[1:]):
+                    if field == "E1" and (not _E1_sign(left) or not _E1_sign(right)):
+                        continue
+                    if left[field] * right[field] < 0.:
+                        replays = _verify_slope_bracket(anchor, offset, args.horizon, left, right, field,
+                                                       case_options=case_options, event_options=event_options)
+                        verified = (all("error" not in replay for replay in replays) and
+                                    replays[0]["bracket_values"][0] * replays[1]["bracket_values"][0] > 0.)
+                        reports.append({"field": field, "fraction_bracket": [left["fraction"], right["fraction"]],
+                                        "verified": verified, "original_replays": replays})
+            report["sign_brackets"] = reports
+            close = min(line, key=lambda row: min(abs(row["J_u"]), abs(row["J_v"])) /
+                        ((row["D_u_norm_sq"] + row["D_v_norm_sq"]) / 2))
+            endpoint_scale = (close["D_u_norm_sq"] + close["D_v_norm_sq"]) / 2
+            if min(abs(close["J_u"]), abs(close["J_v"])) <= 1e-8 * endpoint_scale and close["fraction"] != 1.:
+                report["near_equality_replays"] = _replay(AttackCase(**close["case"]), close)
+        emit(report)
+    if not winners:
+        return None
+    best_score, best_event = min(winners, key=lambda result: result[0])
+    winner = AttackCase(**best_event["case"])._replace(tau=best_event["tau"])
+    if args.conditional_rounds > 1:
+        emit({"stage": "conditional-round-winner", "family": args.conditional_family,
+              "objective": objective_name, "round": round_index + 1,
+              "original_replay_score": best_score, "event": best_event,
+              "next_anchor": winner._asdict()})
+    return winner
 
 
 def main():
@@ -778,6 +854,10 @@ def main():
     parser.add_argument("--de-popsize", type=int, default=4)
     parser.add_argument("--require-aligned", action="store_true", help="also enforce normalized decreasing scan-2 velocities")
     parser.add_argument("--conditional-family", choices=("level-return", "interior-threshold"), default="level-return")
+    parser.add_argument("--conditional-anchor", action="append", default=[], metavar="JSON",
+                        help="repeatable level-return case with an elapsed-time hint for an upward root")
+    parser.add_argument("--conditional-rounds", type=int, default=1,
+                        help="DE rounds per objective, recentering on independently replayed, connected winners")
     parser.add_argument("--conditional-objectives", nargs="+", choices=("one-sided", "joint", "E1-min", "E1-max"),
                         help="choose the objectives for --conditional; defaults to one-sided and joint")
     parser.add_argument("--conditional-seed-only", action="store_true", help="refit and replay seeds without running DE")
@@ -797,14 +877,27 @@ def main():
     if args.conditional or args.conditional_e1:
         if args.conditional_e1 and args.conditional_objectives:
             parser.error("--conditional-objectives is only for --conditional")
-        if not (12 < args.horizon <= 1000 and (args.de_generations >= 1 or args.conditional_seed_only)
-                and args.de_popsize >= 2 and args.replay >= 0 and args.conditional_min_D_squared >= 0):
+        if args.conditional_anchor and args.conditional_family != "level-return":
+            parser.error("--conditional-anchor is only for the level-return family")
+        try:
+            args.conditional_anchor = [_parse_conditional_anchor(raw) for raw in args.conditional_anchor]
+        except (ValueError, TypeError) as error:
+            parser.error(f"invalid --conditional-anchor: {error}")
+        if len({case.name for case in args.conditional_anchor}) != len(args.conditional_anchor):
+            parser.error("--conditional-anchor names must be unique")
+        min_horizon = max((case.tau for case in args.conditional_anchor), default=12.)
+        if not (min_horizon < args.horizon <= 1000 and (args.de_generations >= 1 or args.conditional_seed_only)
+                and args.conditional_rounds >= 1 and args.de_popsize >= 2 and args.replay >= 0
+                and args.conditional_min_D_squared >= 0):
             parser.error("invalid conditional horizon, DE budget, or squared-field floor")
         if args.conditional_family == "interior-threshold" and not (.001 <= args.threshold_bracket[0]
                 < args.threshold_bracket[1] <= args.horizon and 0 <= args.threshold_epsilon_log_span <= 14):
             parser.error("interior-threshold mode requires a seed bracket within the horizon and log span in [0, 14]")
         _conditional_campaign(args, emit)
         return
+
+    if args.conditional_anchor or args.conditional_rounds != 1:
+        parser.error("--conditional-anchor and --conditional-rounds require a conditional search")
 
     if args.regime_input:
         if not (args.samples >= 12 and .002 <= args.horizon <= 1000 and args.de_generations >= 0

@@ -121,12 +121,14 @@ def _ordinary_replay(point, method):
 def _independent_refit(point, method):
     A, c = point["A"], point["c"]
     width = max(1e-5, abs(point["b"])*.003)
-    items = roots(A, c, point["b"], width, method=method, rtol=1e-13,
-                  slope_sign=point["contrast_slope_b"])
-    if not items:
-        raise NumericalError("independent contrast bracket did not resolve")
-    chosen = items[0]
-    return {**chosen, "verification_method": method, "ordinary_unreset": _ordinary_replay(chosen, method)}
+    for radius in (width, 4*width):
+        items = roots(A, c, point["b"], radius, method=method, rtol=1e-13,
+                      slope_sign=point["contrast_slope_b"])
+        if items:
+            chosen = items[0]
+            if abs(chosen["b"]-point["b"]) <= width:
+                return {**chosen, "verification_method": method, "ordinary_unreset": _ordinary_replay(chosen, method)}
+    raise NumericalError("independent contrast bracket did not resolve near the original root")
 
 
 def _inverse_at(b, anchor, *, method="DOP853", rtol=1e-12, guess=None, width=.25):
@@ -245,7 +247,8 @@ def taylor_path(anchor, targets, digits, check_digits, step, emit):
                         guess[key] = number(current[key])+change*slope
                     solved = qualify(_taylor_inverse(guess, digits), guess, max(number(".02"), change/3))
                     previous, current = current, solved
-                    emit({"kind": "taylor_fixed_b", "requested": next_b == target, **current})
+                    emit({"kind": "taylor_fixed_b", "requested": next_b == target,
+                          "A_predictor_error": str(number(current["A"])-guess["A"]), **current})
                     mean = number(current["mean_gap"])
                     if abs(mean) < abs(number(closest["mean_gap"])):
                         closest = current
@@ -263,21 +266,22 @@ def taylor_path(anchor, targets, digits, check_digits, step, emit):
             status = "root_or_box_guard"
         result = {"kind": "taylor_path_summary", "status": status, "last": current, "closest": closest,
                   "bracket": bracket}
-        if check_digits and bracket:
-            check = [qualify(_taylor_inverse(end, check_digits), end, number(".001")) for end in bracket]
-            resolved = all(number(old["mean_gap"])*number(new["mean_gap"]) > 0 for old, new in zip(bracket, check))
-            result.update(bracket=bracket, bracket_refinement=check, bracket_verified=resolved)
-            if resolved:
-                initial = {key: (number(check[0][key])+number(check[1][key]))/2 for key in ("A", "b", "A2", "b2")}
-                try:
+        try:
+            if check_digits and bracket:
+                check = [qualify(_taylor_inverse(end, check_digits), end, number(".001")) for end in bracket]
+                resolved = all(number(old["mean_gap"])*number(new["mean_gap"]) > 0 for old, new in zip(bracket, check))
+                result.update(bracket_refinement=check, bracket_verified=resolved)
+                if resolved:
+                    initial = {key: (number(check[0][key])+number(check[1][key]))/2 for key in ("A", "b", "A2", "b2")}
                     joint = qualify(_taylor_inverse(initial, check_digits, joint=True), initial, number(".5"))
-                    result.update(joint=joint, joint_in_bracket=number(check[0]["b"]) < number(joint["b"]) < number(check[1]["b"]))
-                except (NumericalError, ArithmeticError, ValueError) as exc:
-                    result["joint_error"] = str(exc)
-        elif check_digits:
-            check = qualify(_taylor_inverse(closest, check_digits), closest, number(".001"))
-            result.update(closest_refinement=check,
-                          closest_sign_agreement=number(check["mean_gap"])*number(closest["mean_gap"]) > 0)
+                    result.update(joint=joint,
+                                  joint_in_bracket=number(check[0]["b"]) < number(joint["b"]) < number(check[1]["b"]))
+            elif check_digits:
+                check = qualify(_taylor_inverse(closest, check_digits), closest, number(".001"))
+                result.update(closest_refinement=check,
+                              closest_sign_agreement=number(check["mean_gap"])*number(closest["mean_gap"]) > 0)
+        except (NumericalError, ArithmeticError, ValueError) as exc:
+            result["check_error"] = str(exc)
         emit(result)
 
 
@@ -484,7 +488,12 @@ def follow(label, seed, start_parameter, target, mapping, emit, *, advance_size,
                 event = _nearby(a_value, c_value, point, predicted)
                 if event is None or not _resolved_nonstationary(event, initial):
                     raise NumericalError("contrast root did not re-resolve at A=Aeq")
-                replays = [_independent_refit(event, method) for method in ("DOP853", "Radau")]
+                replays = []
+                for method in ("DOP853", "Radau"):
+                    try:
+                        replays.append(_independent_refit(event, method))
+                    except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+                        replays.append({"verification_method": method, "error": str(exc)})
                 emit({"kind": "equilibrium_mean_crossing", "branch": label, "parameter": crossing,
                       "point": event, "replays": replays})
             except (NumericalError, ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
