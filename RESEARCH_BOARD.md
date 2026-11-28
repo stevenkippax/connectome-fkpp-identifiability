@@ -625,3 +625,15 @@ The two root brackets in elapsed time were $[19.27019219,19.52044144]$ and $[30.
 ```sh
 python scripts/falsify_k2_work_threshold.py --prover-plunge --count 1 --horizon 250 --samples 500 --verify 1
 ```
+
+### 2026-11-28 — Optimizing the exact slope at an upward signed-work return
+
+Two differential-evolution populations on the positive-growth family evaluated 140 parameter sets each. One maximized the larger of $J_u,J_v$ relative to the mean of the two squared field gaps. The other minimized the larger of their absolute values on the same scale. They resolved 83 and 86 upward $Q=0$ events, respectively. Both $J$ values were negative and both individual potential gaps were positive at every resolved event. The remaining evaluations supplied no resolved upward root.
+
+The closest joint slope equality has $(\rho_1,\rho_2)=(0.0016766393861537754,0.006661494001399283)$, $\alpha_1=(4.912280961353627,0.3713715205144437)$, $\alpha_2=(4.919179592638253,0.35311339071462083)$ and $u(0)=(0.03523398274983809,0.06458687059147913)$. Original-IVP DOP853 and Radau refits locate the upward crossing at elapsed $\tau=8.845553657268$ and $8.845553657273$. At the crossing, $Q'=4.83772445349\,10^{-6}$, $J_u=-1.75706331523\,10^{-6}$ and $J_v=-1.74987374627\,10^{-6}$. The slope divided by the mean squared field gap is $0.7339679577$, the relative joint defect is $0.2665774344$, and the physical state gap is $0.0003212242462$. This tests an additional necessary equality beyond the falsified signed-work equality and upward slope sign.
+
+For comparison, the earlier 36-unit mixed-growth optimizer's reported positive minimum at $\tau=26.932619445186663$ replays at $Q/(\|\overline D\|\,\|v-u\|)=0.52247333836804$ and $0.52247333836854$. The long-horizon negative witnesses above use different parameters.
+
+```sh
+python scripts/falsify_k2_work_slope.py --conditional --horizon 28 --de-generations 4 --de-popsize 4 --replay 2 --seed 20261128
+```
