@@ -1165,3 +1165,32 @@ These controls start from one shared state without imposing an earlier fitted sc
 Multiplying the rival's diffusion and both growth rates by $c$ preserves its spatial path and changes its arrival time to $T_v/c$. We compared the scale $c_{\rm eq}=T_v/T_u$ needed to synchronize the return with the largest scale compatible with the sampled $g_0>0$ constraints. Of 246 designs, 187 had an eligible first loop with positive measured lag, including 14 with negative sampled $N$. In all 187 a sampled forcing constraint already cut off $c$ before equality. The closest upper bound divided by $c_{\rm eq}$ was $0.999626220573$ / $0.999626220567$. Use the same start, rates and rival as above, changing the base growth to $(-8.69042857,8.262464643542678)$. The common start imposes $c\le1.00000595263039$, while the two ODE fits give $c_{\rm eq}=1.000379874047$ / $1.000379874052$. The original return speeds are $1.69915$ and $1.69786$.
 
 Four additional standalone designs had two later spatial returns on the same trajectories. For example, $(r,s)=(0.24024180127503122,0.695774549505889)$, $x=(0.765189874657396,0.9882938181664718)$, $\alpha_u=(-14.424078865305317,-5.388440892489948)$ and $\alpha_v=(-14.964641838945528,1.4209299699260267)$ give $(T_{u1},T_{v1})=(0.252522414244,0.276440902713)$ and $(T_{u2},T_{v2})=(0.313564169353,0.397468392657)$. After making the first return occur at time 1, the second normalized clocks differ by $+0.196077947638$ / $+0.196077947641$. These tests supply no simultaneous third match. Reproduce using `python -B scripts/falsify_k2_standalone_clock.py --wide --count 246 --horizon 2 --samples 76`, with the same two method/tolerance pairs as above.
+
+### 2026-11-28 — Searching for a reversal of the synchronous crossing order
+
+For the ordering assumption in T23, the target is a trajectory on which the node-0 logit gap crosses downward with the node-1 gap negative, followed by an upward node-1 crossing while node 0 is still negative. Of 41 growth, diffusion and initial-state perturbations, 22 had the strict fitted departure, 13 entered the quadrant with both gaps negative, and nine had an upward node-1 crossing. No qualifying path displayed the requested sequence. Five added forward controls included two histories crossing $x_0+x_1=1$ and three fitted rival trajectories with stable interior equilibria. All five had a node-1 upcross with a positive node-0 gap. The original-IVP checks reached elapsed 180. A further 15 nearby straddling fits also gave the upward crossing without a preceding entry into the negative quadrant.
+
+**FALSIFIED for an auxiliary requirement that either node-1 forcing must be positive at its synchronous upcross.** Use $(r,s)=(2.6223557564737976,4.383244622063718)$, $\alpha_1=(-0.24,-0.084)$, $x(0)=(0.57,0.475)$ and the scan-2 shot $\alpha_2=(-0.28312051867611665,-0.040800968829509524)$. At elapsed $5.973714633923$ / $5.973714633926$, DOP853 / Radau give $\Delta z_0=+0.00210232936878$, $g_1(u)=-0.00880599117565$, $g_1(v)=-0.00515429763748$. The node-1 logit gap changes from $-4.88410\,10^{-7}$ to $+4.87421\,10^{-6}$ across $[5.971994031575,5.990867605023]$. This is an interior one-coordinate match at occupancy $0.264489645711$. The nonzero companion gap excludes a third vector match at this time.
+
+```sh
+python -B scripts/falsify_k2_quadrant_exit.py --samples 105 --horizon 36 --replay-horizon 90 --random 2 --steps 1 --replay 1
+python -B scripts/falsify_k2_quadrant_exit.py --bridges --only-seeds --samples 150 --horizon 48 --replay-horizon 180
+```
+
+### 2026-11-28 — Interpreting a small calibrated clock gap near uniform growth
+
+On two distinct fitted families the normalized clock gap approached a positive coefficient as the initial logit contrast $d$ shrank. Let $A$ be the common limiting logit drift, $q$ the initial homogeneous occupancy and $h(T)$ the mean of $\sigma(\operatorname{logit}(q)+A(1+t))$ for $0\le t\le T$, where $\sigma$ is the logistic function. Let $T_1<T_2$ be the two measured base arrival times from the fitted scan 2. Compare the original nonlinear value $[T_{v2}/T_{v1}-T_2/T_1]/[(s-r)d^2]$ with the mean-logit prediction $(T_2/T_1)[h(T_2)-h(T_1)]/A$.
+
+| $d$ | Reference family, measured / predicted | Late-return family, measured / predicted |
+| ---: | ---: | ---: |
+| 0.2 | 2.4764041 / 2.4208046 | 0.8595300 / 0.8479712 |
+| 0.08 | 2.4303798 / 2.4216703 | 0.8517065 / 0.8498779 |
+| 0.02 | 2.4225294 / 2.4219871 | 0.8503586 / 0.8502446 |
+| 0.005 | 2.4220424 / 2.4220085 | 0.8502749 / 0.8502678 |
+
+Each twin return and the known-time replays were separately refitted with 32- and 48-digit physical Taylor integration. The two families are specified by $(r,s,q,A,k)$ with $z(0)=\operatorname{logit}(q)(1,1)+(d/2,-d/2)$ and $\alpha_1=A(1,1)+r f(x(0))+kd^3(1,-1)$. The reference has $(0.7,1.4,0.8,-1.5,-0.045)$. The late-return control has $(0.04148036419903125,0.1580588082854847,0.975418790076384,-0.26573679158323227,0.0041160149395750205)$. At $d=0.005$ their calibrated third-clock differences were $+0.0000423857417120$ and $+0.00000247809310257$, respectively. Both are resolved finite gaps. This diagnostic concerns this small-contrast family.
+
+```sh
+python -B scripts/falsify_k2_clock_precision.py --uniform-family reference --uniform-gaps .2 .08 .02 .005 --digits 32 48
+python -B scripts/falsify_k2_clock_precision.py --uniform-family late --uniform-gaps .2 .08 .02 .005 --digits 32 48
+```

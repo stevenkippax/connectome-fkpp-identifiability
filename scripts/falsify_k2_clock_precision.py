@@ -17,6 +17,13 @@ ENDPOINT_RHO2 = "0.13417680748488295"
 ENDPOINT_ALPHA = ("-7.7625587368187405", "2.1290599034980984")
 ENDPOINT_FRACTION = "0.5068031819661458"
 ENDPOINT_CLOCKS = ("0.08141488698840077", "0.08142152685833147")
+UNIFORM_CONTROLS = {
+    "reference": ((".7", "1.4", ".8", "-1.5", "-.045"),
+                  ((".402", ".047"), ("4.72", "1.23"))),
+    "late": ((".04148036419903125", ".1580588082854847", ".975418790076384",
+              "-.26573679158323227", ".0041160149395750205"),
+             (("8.7", ".32"), ("14.82", "1.41"))),
+}
 
 
 def _det(a, b):
@@ -106,16 +113,17 @@ def _inverse_node1(orbits, fields, clocks, x, goal):
     return states[1][0]-states[0][0], tuple(times)
 
 
-def uniform_loops(gap_text, digits):
+def uniform_loops(gap_text, digits, family="reference"):
     """Replay two consecutive common points on one nearly homogeneous pair."""
     with mp.workdps(digits+12):
         d = mp.mpf(gap_text)
         if not 0 < d <= mp.mpf(".25"):
             raise ValueError("use initial logit gaps in (0,.25]")
-        r, s, q, k = map(mp.mpf, (".7", "1.4", ".8", "-.045"))
+        parameters, guesses = UNIFORM_CONTROLS[family]
+        r, s, q, drift, k = map(mp.mpf, parameters)
         center = mp.log(q/(1-q))
         start = tuple(1/(1+mp.exp(-center-sign*d/2)) for sign in (1, -1))
-        a = tuple(mp.mpf("-1.5")+r*(x-start[1-i])/(x*(1-x))+sign*k*d**3
+        a = tuple(drift+r*(x-start[1-i])/(x*(1-x))+sign*k*d**3
                   for i, (x, sign) in enumerate(zip(start, (1, -1))))
         goal = mp.power(10, -digits+3)
         b, u2, v2, defect = _shot(start, r, s, a, goal)
@@ -139,7 +147,7 @@ def uniform_loops(gap_text, digits):
         previous_lag = mp.mpf(0)
         previous_clocks = (mp.mpf(0), mp.mpf(0))
         loops = []
-        for time, correction in ((".402", ".047"), ("4.72", "1.23")):
+        for time, correction in guesses:
             guess = mp.mpf(time)
             clocks, _ = _clocks(orbits, fields, (guess, guess+mp.mpf(correction)*d**2), goal)
             state = orbits[0](clocks[0])
@@ -177,6 +185,16 @@ def uniform_loops(gap_text, digits):
                           initial_heterogeneity=abs(u2[0]-u2[1])+abs(a_new[0]-a_new[1]),
                           R3=mp.hypot(*scan3_gap)/(max(speed, mp.mpf("1e-6"))*min(1,times[0]-1)*(s_new-r_new)))
 
+        # Compare the original clocks to the mean-logit expansion. The
+        # logistic reference starts one unit before the elapsed return clocks.
+        def mean_occupancy(elapsed):
+            z = center + drift
+            return (mp.log1p(mp.exp(z + drift*elapsed))-mp.log1p(mp.exp(z)))/(drift*elapsed)
+
+        predicted = (t2u/t1u)*(mean_occupancy(t2u)-mean_occupancy(t1u))/drift
+        measured = (times[1]-times[0])/((s-r)*d**2)
+        mean_clock = dict(predicted=predicted, measured=measured, residual=measured-predicted)
+
         def decimal(value):
             if isinstance(value, dict):
                 return {key:decimal(v) for key, v in value.items()}
@@ -184,9 +202,10 @@ def uniform_loops(gap_text, digits):
                 return [decimal(v) for v in value]
             return mp.nstr(value, digits)
 
-        return dict(logit_gap=gap_text, digits=digits, node_order=order, **decimal(dict(
+        return dict(logit_gap=gap_text, digits=digits, family=family, node_order=order, **decimal(dict(
             rho1=r, rho2=s, alpha1=a, alpha2=b, u0=start, scan2_defect=defect,
-            ordered_delta=ordered(delta), scan2_g=g, loops=loops, calibrated=calibrated)))
+            ordered_delta=ordered(delta), scan2_g=g, loops=loops, calibrated=calibrated,
+            mean_clock=mean_clock)))
 
 
 def replay(fraction, digits, *, gap_factor=False):
@@ -295,6 +314,8 @@ def main():
     modes.add_argument("--fractions",nargs="+",help="endpoint and/or exact ray fractions")
     modes.add_argument("--gap-factors",nargs="+",help="shrink only s-r on the second-pocket reference")
     modes.add_argument("--uniform-gaps",nargs="+",help="initial logit gaps for the fixed-rate, two-return control")
+    parser.add_argument("--uniform-family",choices=UNIFORM_CONTROLS,default="reference",
+                        help="double-return family for --uniform-gaps")
     parser.add_argument("--digits",type=int,nargs="+",default=(32,48))
     args = parser.parse_args()
     if any(digits < 28 or digits > 100 for digits in args.digits):
@@ -302,7 +323,7 @@ def main():
     if args.uniform_gaps:
         for gap in args.uniform_gaps:
             for digits in args.digits:
-                print(json.dumps(uniform_loops(gap,digits)),flush=True)
+                print(json.dumps(uniform_loops(gap,digits,args.uniform_family)),flush=True)
         return
     for fraction in args.gap_factors or args.fractions or ("endpoint",):
         results = []
