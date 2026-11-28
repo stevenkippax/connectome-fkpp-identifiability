@@ -86,6 +86,37 @@ def compact_crossings(report, verbose):
     return out
 
 
+def matched_work(pre, other, rho1, rho2, alpha1, alpha2):
+    """Integrate D(u)·F2(u)-D(v)·F1(v) and its independent squared-field expression."""
+    def integrate(order):
+        knots = np.array([0., *[2.**i for i in range(-12, 0)], .75, 1.])
+        nodes, weights = np.polynomial.legendre.leggauss(order)
+        half = np.diff(knots)[:, None]/2
+        times = ((knots[1:]+knots[:-1])[:, None]/2 + half*nodes).ravel()
+        weights = (half*weights).ravel()
+        zu, zv = pre.at(times), other.at(times)
+        delta = sigmoid_difference(zv, zu)
+        u_gap, v_gap = sigmoid_difference(zu[0],zu[1]), sigmoid_difference(zv[0],zv[1])
+        Lu, Lv = np.stack((u_gap,-u_gap)), np.stack((v_gap,-v_gap))
+        Ldelta = delta-delta[::-1]
+        dp = (sigmoid(-zu)-sigmoid(zv))*delta
+        dr, da = rho2-rho1, (alpha2-alpha1)[:,None]
+        Du = da*sigmoid_prime(zu)-dr*Lu
+        Dv = da*sigmoid_prime(zv)-dr*Lv
+        F1v = alpha1[:,None]*sigmoid_prime(zv)-rho1*Lv
+        change_F1 = alpha1[:,None]*dp-rho1*Ldelta
+        change_D = da*dp-dr*Ldelta
+        # Reorder the direct difference to avoid subtracting two large work terms.
+        direct = np.sum(Du*(Du-change_F1)-change_D*F1v, axis=0)
+        squares = np.sum(Du*Du + Dv*Dv, axis=0)
+        return np.array([direct @ weights, squares @ weights])
+
+    coarse, fine = integrate(12), integrate(24)
+    return {"direct": fine[0], "sum_of_squares": fine[1],
+            "quadrature_change": float(np.max(np.abs(fine-coarse))),
+            "identity_defect": abs(fine[0]-fine[1])}
+
+
 def evaluate(case, settings, *, thorough=False, paths=True):
     r, s, tau = case.rho1, case.rho2, case.tau
     a = np.array(case.alpha1, dtype=float)
@@ -182,6 +213,7 @@ def evaluate(case, settings, *, thorough=False, paths=True):
     row["paths"] = compact_crossings(report, thorough)
     row["joint_at_roots"] = {key: data["post"]["values_at_roots"] for key, data in report["joint"].items()}
     if other is not None:
+        row["matched_work"] = matched_work(pre, other, r, s, a, b)
         quad = integrate_comparisons(sample, atol=1e-12 if thorough else 1e-10,
                                      rtol=1e-8 if thorough else 1e-6)
         row["spread"] = quad["spread_difference"]
