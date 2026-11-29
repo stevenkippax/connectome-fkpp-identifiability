@@ -4,6 +4,8 @@ Set h = r * (b_s - alpha) / (s - r) - alpha and solve for h_0(A) = h_0(B).
 If K is the rival logit growth Jacobian, m = K_00 / K_01 and w the base logit
 decline speed, the two integrated terms are m' * (h_0 - h_0(A)) and
 (h_0 - w_0) / K_01. Their difference is checked against h_1(B) - h_1(A).
+The second row provides the same check with n = K_10 / K_11 and
+the corresponding drag (h_1 - w_1) / K_11.
 """
 
 import argparse
@@ -63,11 +65,11 @@ def rival_variation(curve, point):
     x = end[:2]
     K,dK_growth = end[2:].reshape(2,2,2)
     dK = rhs(point["T"],end)[2:6].reshape(2,2)+dK_growth
-    # Row conversion from physical to logits cancels from the ratio and its derivative.
-    m = K[0,0]/K[0,1]
-    slope_m = (dK[0,0]-m*dK[0,1])/K[0,1]
+    # Row conversion from physical to logits cancels from both ratios.
+    ratios = K[:,0]/K[:,1]
+    slopes = (dK[:,0]-ratios*dK[:,1])/K[:,1]
     logit_K = K/(x*(1.-x))[:,None]
-    return logit_K,m,slope_m,x
+    return logit_K,ratios,slopes,x
 
 
 class PhysicalCurve(Curve):
@@ -79,7 +81,7 @@ class PhysicalCurve(Curve):
             return self.points[T]
         index = bisect_left(self.times,T)
         neighbors = self.times[max(0,index-1):index+1]
-        b = self.alpha.copy()
+        b = self.alpha.astype(float, copy=True)
         if neighbors:
             near = self.points[min(neighbors,key=lambda t:abs(t-T))]
             b = near["growth"]+(self.eta/self.r)*(T-near["T"])*near["slope"]
@@ -146,14 +148,15 @@ def equal_later(curve,A,window,guess):
     return B,edge,[residual(t) for t in edge]
 
 
-def evaluate(case,eta,A,window,guess,settings,order,samples):
+def evaluate(case,eta,A,window,guess,settings,order,samples,*,allow_nondeclining=False):
     if eta<=0:
         raise ValueError("this diagnostic requires a faster rival")
     handle = (PhysicalCurve(case,eta,window[1],settings) if settings.method=="Radau"
               else Curve(case,eta,window[1],settings,logit_replay=True))
     start_mix = f(logit(handle.x0))
     initial_velocity = handle.alpha-handle.r*start_mix
-    if np.max(initial_velocity)>=-1e-9:
+    base_declining = bool(np.max(initial_velocity)<-1e-9)
+    if not (base_declining or allow_nondeclining):
         raise ValueError("the original base is outside the strictly declining cone")
     B,clock_bracket,clock_signs = equal_later(handle,A,window,guess)
     pair = pair_report(handle,A,B)
@@ -165,36 +168,42 @@ def evaluate(case,eta,A,window,guess,settings,order,samples):
     def at(T):
         point = handle.point(T)
         state = point["state"]
-        fitted_K,m,mp,rival_state = rival_variation(handle,point)
+        fitted_K,(m,n),(m_prime,n_prime),rival_state = rival_variation(handle,point)
         mix = handle.base.f_at(T) if handle.logit_replay else f(logit(state))
         wr = handle.r*mix-handle.alpha
         h = point["beta"]-handle.alpha
         offset = h[0]-baseline
         d = h-wr
-        K01 = fitted_K[0,1]
-        if K01<=0:
-            raise NumericalError("unresolved positive off-diagonal growth response")
-        return {"T":T,"h":h,"h_prime":point["slope"],"offset":offset,"m":m,"m_prime":mp,
-                "rotation_density":mp*offset,"rotation_ibp_density":-m*point["slope"][0],
+        K01,K11 = fitted_K[:,1]
+        if min(K01,K11)<=0:
+            raise NumericalError("unresolved positive growth response in column 1")
+        row_defects = abs(fitted_K@point["slope"]+d)
+        return {"T":T,"h":h,"h_prime":point["slope"],"offset":offset,"m":m,"m_prime":m_prime,"n":n,"n_prime":n_prime,
+                "rotation_density":m_prime*offset,"rotation_ibp_density":-m*point["slope"][0],
                 "drag_density":d[0]/K01,"h_minus_w":d,"active_gap":h[0]-h[1],"K01":K01,
+                "rotation1_density":n_prime*offset,"rotation1_ibp_density":-n*point["slope"][0],
+                "drag1_density":d[1]/K11,"K11":K11,
                 "growth":point["growth"],"base_state":state,"physical_fit_defect":np.max(abs(state-rival_state)),
-                "first_row_identity_defect":abs((fitted_K@point["slope"]+d)[0]),
+                "first_row_identity_defect":row_defects[0],"second_row_identity_defect":row_defects[1],
                 "shot_state_defect":point["fit_defect"],"K_condition":point["condition"],
                 "initial_rival_logit_velocity":point["growth"]-handle.s*start_mix}
 
-    names = ("rotation_density","rotation_ibp_density","drag_density")
-    quadratures = []
+    names = ("rotation_density","rotation_ibp_density","drag_density",
+             "rotation1_density","rotation1_ibp_density","drag1_density")
+    quadratures,quadrature_points = [],[]
     for n in (order,2*order):
         nodes,weights = leggauss(n)
         ts = A+(B-A)*(1+nodes)/2
         data = [at(t) for t in ts]
+        quadrature_points.extend(data)
         quadratures.append((B-A)/2*(weights@np.array([[p[key] for key in names] for p in data])))
 
     grid = np.linspace(A,B,samples)
     points = [at(t) for t in grid]
     extrema = {}
     changes = {}
-    for key,func in (("m_prime",lambda q:q["m_prime"]),("h0_prime",lambda q:q["h_prime"][0]),
+    for key,func in (("m_prime",lambda q:q["m_prime"]),("n_prime",lambda q:q["n_prime"]),
+                     ("h0_prime",lambda q:q["h_prime"][0]),
                      ("h1_prime",lambda q:q["h_prime"][1]),("active_gap",lambda q:q["active_gap"]),
                      ("h0_minus_w0",lambda q:q["h_minus_w"][0]),("h1_minus_w1",lambda q:q["h_minus_w"][1])):
         signed = np.array([func(point) for point in points])
@@ -210,9 +219,24 @@ def evaluate(case,eta,A,window,guess,settings,order,samples):
         shape = "peak"
     else:
         shape = "mixed-or-flat"
-    rotation,ibp,drag = quadratures[-1]
+    rotation,ibp,drag,rotation1,ibp1,drag1 = quadratures[-1]
     gap = pair["beta_gap"][1]
     mesh = list(at.cache_info()[:2])
+    refinement = np.abs(quadratures[1]-quadratures[0])
+    checked_points = points+quadrature_points
+    margin = -np.array([p["active_gap"] for p in checked_points])
+    rival_max_velocity = max(np.max(p["initial_rival_logit_velocity"]) for p in checked_points)
+    row1 = {"rotation":rotation1,"rotation_ibp":ibp1,"drag":drag1,"rotation_minus_drag":rotation1-drag1,
+            "companion_gap":gap,"rotation_over_drag":rotation1/drag1 if abs(drag1)>1e-12 else None,
+            "closure_defect":rotation1-drag1-gap,"ibp_defect":rotation1-ibp1,
+            "quadrature_by_order":[{"order":n,"rotation":values[3],"rotation_ibp":values[4],"drag":values[5],
+                                    "rotation_minus_drag":values[3]-values[5],"closure_defect":values[3]-values[5]-gap}
+                                   for n,values in zip((order,2*order),quadratures)],
+            "quadrature_refinement":refinement[3:],"minimum_sampled_drag_numerator":min(p["h_minus_w"][1] for p in checked_points),
+            "component1_maximal_at_A":bool(points[0]["active_gap"]<=0),"component1_maximal_at_B":bool(points[-1]["active_gap"]<=0),
+            "component1_maximal_throughout_samples":bool(np.min(margin)>=0),
+            "component1_max_margin_range":[np.min(margin),np.max(margin)],
+            "worst_identity_defect":max(p["second_row_identity_defect"] for p in points)}
     original = dict(case=handle.case._asdict(),eta=eta,method=settings.method,rtol=settings.rtol,atol=settings.atol,
                     fit_chart="logit" if handle.logit_replay else "physical",
                     A=A,B=B,shape=shape,equal_component_defect=pair["beta_gap"][0],clock_root_bracket=clock_bracket,
@@ -221,9 +245,11 @@ def evaluate(case,eta,A,window,guess,settings,order,samples):
                     sampled_ranges=extrema,sign_reversals=changes,rotation=rotation,rotation_ibp=ibp,drag=drag,
                     rotation_minus_drag=rotation-drag,companion_gap=gap,rotation_over_drag=rotation/drag if abs(drag)>1e-12 else None,
                     closure_defect=rotation-drag-gap,ibp_defect=rotation-ibp,orders=[order,2*order],
-                    quadrature_refinement=np.abs(quadratures[1]-quadratures[0]),event_samples=samples,
+                    quadrature_refinement=refinement[:3],event_samples=samples,second_row=row1,
+                    base_initially_declining=base_declining,allow_nondeclining=allow_nondeclining,
                     initial_base_logit_velocity=initial_velocity,
-                    maximum_sampled_initial_rival_logit_velocity=max(np.max(p["initial_rival_logit_velocity"]) for p in points),
+                    maximum_sampled_initial_rival_logit_velocity=rival_max_velocity,
+                    rival_initially_declining_throughout_samples=bool(rival_max_velocity<-1e-9),
                     worst_orbit_fit_defect=max(p["physical_fit_defect"] for p in points),
                     worst_first_row_defect=max(p["first_row_identity_defect"] for p in points),evaluated_points=mesh[1])
     return original
@@ -239,6 +265,7 @@ def main():
     parser.add_argument("--order",type=int,default=10)
     parser.add_argument("--samples",type=int,default=21)
     parser.add_argument("--solver",choices=("both","DOP853","Radau"),default="both")
+    parser.add_argument("--allow-nondeclining",action="store_true",help="include a base outside the initial declining cone")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--peak",action="store_true",help="use the .2 rebound and a late equal-coordinate peak slice")
     group.add_argument("--reference-set",action="store_true",help="evaluate the four finite valley slices and one peak")
@@ -255,7 +282,9 @@ def main():
             if args.solver not in ("both",settings.method):
                 continue
             try:
-                emit(dict(stage="rotation decomposition",**evaluate(case,eta,A,window,guess,settings,args.order,args.samples)))
+                row = evaluate(case,eta,A,window,guess,settings,args.order,args.samples,
+                               allow_nondeclining=args.allow_nondeclining)
+                emit(dict(stage="rotation decomposition",**row))
             except FAILS as issue:
                 emit(dict(stage="unresolved",case=case._asdict(),eta=eta,method=settings.method,error=str(issue)))
 

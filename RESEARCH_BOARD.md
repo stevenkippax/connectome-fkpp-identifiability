@@ -1488,3 +1488,72 @@ python -B scripts/falsify_k2_horizon_rotation.py --reference-set --solver DOP853
 python -B scripts/falsify_k2_horizon_rotation.py --solver Radau --gaps .0001 --order 8 --samples 17
 python -B scripts/falsify_k2_horizon_rotation.py --peak --solver Radau --gaps .001 --order 8 --samples 17
 ```
+
+### 2026-11-29 — Opposite companion signs across a stationary control
+
+**FALSIFIED for a universal negative companion integral on finite node-0 valleys.** The positive witness lies in the strictly rising sector. The sign restriction on strictly declining trajectories survives this test. Both fixed models start at the same occupancy and are fitted to a common second scan.
+
+Set `(r,s,a0,x1(0),A,B)=(0.014711821433303317,0.024711821433303317,-27.809883724857077,0.10235458831322918,0.15959903093343253,0.17784382728340177)`. Vary the base model's second growth coefficient $a_1$ and solve for $x_0(0)$ so the rival model requires the same first growth coefficient at $A$ and $B$. In normalized scan units both witnesses use $(\rho_1,\rho_2)=(0.002347992444020912,0.003943982753355237)$ and $\tau=0.11431646071572325$. The table gives the normalized growth vectors. The exact witness uses the bracketed fit rather than rounded occupancies or growths.
+
+| Raw $a_1$ | $x_0(0)$ | $\alpha_1$ | $\alpha_2$ | $\Delta\hat h_1$ | Third-state distance |
+| ---: | ---: | --- | --- | ---: | ---: |
+| $-0.5$ | $0.00005511020992992389525$ | $(-4.438430492858627,-0.07979951546671627)$ | $(-7.404676957513408,-0.07802979066195038)$ | $-7.45365876053\,10^{-6}$ | $7.68792342522\,10^{-8}$ |
+| $+0.5$ | $0.00005336475168859833360$ | $(-4.438430492858627,+0.07979951546671627)$ | $(-7.502080995314232,+0.08158376739188440)$ | $+7.81171916193\,10^{-6}$ | $9.28144965029\,10^{-8}$ |
+
+The reported growth gaps use independent physical Taylor fits with 36 reported digits. Both first-coefficient differences had magnitude below $2\,10^{-43}$. The slopes of $\hat h_0$ at $(A,B)$ were approximately $(-0.00577,+0.00495)$ and $(-0.00612,+0.00524)$, respectively. DOP853 at `1e-12/1e-14` and Radau at `1e-13/1e-15` each reproduced the two signs. Their initial physical velocity vectors have both entries negative on the first witness and both positive on the second.
+
+The two sign witnesses straddle the exact stationary solution. Its first occupancy is the interior root of $a_0x_0(1-x_0)+r(x_1-x_0)=0$, about $0.00005412132162187301$. Then $a_1^*=r(x_1-x_0)/(x_1(1-x_1))\simeq0.016380680137923712$, and the rival stationary growth is $s/r$ times the base growth. At that excluded point the fitted growth agrees at all horizons. In 65 admissible sampled equality pairs, 37 had negative gap and 28 had positive gap. The quotient $\Delta\hat h_1/(a_1-a_1^*)$ stayed positive at every resolved pair, between $3.15\,10^{-6}$ and $6.97\,10^{-5}$. These are sampled signs. The opposite signs do not bracket an admissible three-scan match.
+
+At the stationary control, the two physical Jacobians are proportional. Differentiating the fixed-endpoint fits in the two true growth coefficients predicts the $2\times2$ Jacobian of $b_s(B)-b_s(A)$ at fixed start. Its singular values are $0.00985422$ and $7.74069\,10^{-6}$, with determinant $+7.62785\,10^{-8}$. Centered finite differences at step $0.001$ agree entrywise within $8.28\,10^{-8}$. This gives a local diagnostic for distinguishing an isolated stationary root from a finite crossing away from it.
+
+Antigravity's analytical calculation gives two positive eigenvalues of that derivative at each interior nonuniform equilibrium for fixed $0<r<s$ and $0<A<B$. In the physical Jacobian modes $-\theta_k<0$, the two eigenvalues are $\psi(\theta_k B)-\psi(\theta_k A)$ with $\psi(y)=(s/r)(1-e^{-y})/(1-e^{-(s/r)y})$. The resulting local isolation argument is unformalized. The global derivative test below has a sign reversal.
+
+### 2026-11-29 — Joint perturbations on the declining two-sided restart
+
+**Numerical PASS on 152 admissible equality pairs in 51 valleys.** The sweep integrated 91 designs, perturbing both base growth coefficients, both starting logits and the diffusion gap. On the nearest case, $(r,s)=(0.014711821433303317,0.029868139252079158)$, the base growth was $(-31.612914293963417,-1.3337983506749547)$ and $x(0)=(0.00011375354379550181,0.061917297974549326)$. At $A=0.3145428736772775$ the DOP853 and Radau replays solved the later equality at $B=0.4875370519564214$ and $0.4875370503496441$. The respective companion secants were $-0.000460824972547$ and $-0.000460824973118$. Both physical replays gave a nonzero third-scan gap of about $(+6.0\,10^{-10},+1.279586\,10^{-6})$. In normalized scan units the Radau witness is $(0.004627498590658189,0.00939481035174207,(-9.943616907336736,-0.4195367661273134),(-19.765844082761955,-0.41451548685747797),(0.00011375354379550181,0.061917297974549326),0.5499859992)$.
+
+```sh
+python -B scripts/falsify_k2_fixed_clocks_slice.py
+python -B scripts/falsify_k2_fixed_clocks_slice.py --precision-controls
+python -B scripts/falsify_k2_fixed_clocks_slice.py --equilibrium-response
+python -B scripts/falsify_k2_horizon_family.py --count 80
+```
+
+### 2026-11-29 — The two-horizon growth Jacobian loses rank away from a match
+
+**FALSIFIED for global nonsingularity or a fixed positive determinant of the growth derivative.** At fixed $(r,s,x(0),A,B)$, let $G(a)=b_s(B;a)-b_s(A;a)$. From the two separate endpoint fits, the growth derivative is
+$$
+G'(a)=K_s(B)^{-1}K_r(B)-K_s(A)^{-1}K_r(A).
+$$
+Here each $K$ differentiates the corresponding model's endpoint in its growth vector. The terminal change from occupancies to logits cancels in the ratio.
+
+Fix $(r,s)=(0.5766259807145465,1.699869290246371)$, $x(0)=(0.9477961523021041,0.5125672965840684)$ and $(A,B)=(1,1.8250840105942796)$. Interpolate the true growth between the stationary value $a^*=r(x(0)-x(0)^{\mathrm{swap}})/p(x(0))$ and $a=(-3.8779578817704667,5.4389991415564225)$. The determinant is approximately $+0.006436002855$ at interpolation fraction $0.01$ and $-1.326724794$ at fraction $1$. Both are inside the requested box, including the nonstationarity exclusions. DOP853 and Radau locate a determinant zero at fractions $0.64345353841517$ and $0.64345353841549$, with residual magnitude below $4.2\,10^{-12}$ and scaled two-coefficient gap about $(-0.31881846,+2.10034121)$. The singularity is resolved by a sign bracket and occurs far from a third match.
+
+At the negative-determinant endpoint the fitted normalized rival growth is $(-5.805323173100194,18.113146278471632)$ and $\tau=0.8250840105942796$. DOP853 returned determinant $-1.3267247939912903$ at `1e-12/1e-14`. Radau returned $-1.3267247939847842$ at `1e-13/1e-15`. Reproduce with `python -B scripts/falsify_k2_fixed_clocks_slice.py --growth-jacobian`.
+
+### 2026-11-29 — Low-occupancy control with one initial speed near zero
+
+The proposed declining anchor used $x(0)=(0.98,0.06)$, $\alpha=(-30,-4)$ and $r\simeq0.20$. It produced a peak of the **second** fitted coefficient at $T\simeq0.709880$ for $s-r=0.0005$. The first coefficient had no resolved turn on $0.08\le T\le1.55$. At $(A,B)=(0.6646234927552133,0.7882061484373304)$, the two scaled growth differences were $(-0.609555800465,-5.33\,10^{-13})$. This anchor exercises the near-zero initial-speed regime and supplies a one-coordinate return on a different branch from the proposed first-coordinate valley.
+
+The sweep varied the low starting occupancy over $0.06,0.10,0.18,0.26,0.40$, the diffusion fraction of the zero-speed boundary over $0.815,0.93,0.995$, and $s-r$ over $0.0005,0.004,0.015$. The 45 profiles supplied 2,013 accepted one-coordinate pairs under the separated-scan cuts. Each profile's closest recorded pair occurred on a peak, 32 on the first coefficient and 13 on the second. Reproduce with `python -B scripts/falsify_k2_horizon_family.py --declining-wall`.
+
+### 2026-11-29 — Integrating the second row on finite equal-coefficient intervals
+
+On $\hat h_0(A)=\hat h_0(B)$, Antigravity proposed using the second row of $K_s\hat h'=w_r-\hat h$ with
+$$
+n=K_{s,10}/K_{s,11},\qquad R_1=\int_A^B n'(T)[\hat h_0(T)-\hat h_0(A)]\,dT,\qquad
+D_1=\int_A^B\frac{\hat h_1(T)-w_{r,1}(T)}{K_{s,11}(T)}\,dT .
+$$
+The direct gap $\Delta\hat h_1$ checked the quadrature of $R_1-D_1$. The remaining sign question in the sampled declining valleys is whether $R_1$ can reach $D_1$ while node 1 stays maximal and $D_1>0$.
+
+The rising sign witness above gives $R_1$ near $-7.27\,10^{-14}$ and $D_1$ near $-7.81\,10^{-6}$. DOP853 and Radau independently gave positive direct differences $7.81171977\,10^{-6}$ and $7.81172470\,10^{-6}$ at their refitted later horizons. Second-row closure errors were below $8.5\,10^{-14}$. Both initial base logit velocities are positive, and node 1 is submaximal throughout the sampled horizon interval. The positive gap comes from negative $D_1$ on this witness.
+
+On the earlier declining valley with $(r,s)=(0.02,0.0201)$, $\alpha=(-25,-4)$, $x(0)=(0.9997,0.91)$ and $(A,B)\simeq(0.902696274345,1.347564864)$, DOP853 and Radau gave $R_1=0.000129556779$ and $D_1=0.009378278974$ / $0.009378279000$. The ratio $R_1/D_1=0.0138145580$ leaves a direct gap near $-0.0092487222$. Quadrature and direct refits agreed within $1.8\,10^{-12}$. Node 1 stayed maximal and every sampled refitted rival started with both decline speeds positive. The smallest sampled $\hat h_1-w_{r,1}$ was $0.0202130$. The ratio derivative $n'$ stayed negative on the samples, so the rotation term acts against the positive drag on this valley.
+
+For comparison the near-wall peak at $(r,s)=(0.3334090909090909,0.3484090909090909)$, $x(0)=(0.98,0.1)$, $\alpha=(-30,-4)$ and $A=0.935$ has $B\simeq1.0378471194$. The normalized tuple is $(0.3117375,0.3257625,(-28.05,-3.74),(-29.12792294169031,-3.72345453986926),(0.98,0.1),0.10999691915422)$. DOP853 and Radau give $R_1\simeq-1.624814\,10^{-7}$, $D_1=0.0064555741$ / $0.0064555722$ and direct gap $-0.0064557366$ / $-0.0064557347$. Node 1 stays maximal on the samples, with minimum $\hat h_1-w_{r,1}$ of $0.057089$. The sampled refitted rivals all start strictly declining. All two-row replays used DOP853 at `1e-12/1e-14` and independent physical Radau at `1e-13/1e-15`.
+
+```sh
+python -B scripts/falsify_k2_horizon_rotation.py --allow-nondeclining --case '{"name":"rising-control","rho1":0.014711821433303317,"rho2":0.024711821433303317,"alpha1":[-27.809883724857077,0.5],"u0":[0.00005336475168859833,0.10235458831322918],"tau":1}' --gaps .01 --first .15959903093343253 --later .17784382728340177 --window .1742 .182 --order 6 --samples 13
+python -B scripts/falsify_k2_horizon_rotation.py --gaps .0001 --order 7 --samples 13
+python -B scripts/falsify_k2_horizon_rotation.py --case '{"name":"near-wall-peak","rho1":0.3334090909090909,"rho2":0.3484090909090909,"alpha1":[-30,-4],"u0":[0.98,0.1],"tau":1}' --gaps .015 --first .935 --later 1.047 --window 1.025 1.074 --order 6 --samples 13
+```
